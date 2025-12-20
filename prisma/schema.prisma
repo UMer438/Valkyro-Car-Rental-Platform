@@ -1,0 +1,215 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// Enums
+enum UserRole {
+  CUSTOMER
+  ADMIN
+  DRIVER
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  NOT_SUBMITTED
+}
+
+enum CarStatus {
+  AVAILABLE
+  BOOKED
+  MAINTENANCE
+}
+
+enum CarCategory {
+  ECONOMY
+  LUXURY
+  SUV
+  SEDAN
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED // Active/Approved
+  COMPLETED
+  CANCELLED
+  REJECTED
+}
+
+enum BookingType {
+  SELF_DRIVE
+  WITH_DRIVER
+}
+
+// Models
+
+model User {
+  id            String    @id @default(cuid())
+  serialNumber  Int       @default(autoincrement()) // Human readable ID
+  email         String?   @unique
+  username      String?   @unique
+  name          String?
+  password      String?   // Hashed
+  role          UserRole  @default(CUSTOMER)
+  image         String?   // Avatar
+  
+  // Verification Profile
+  phone         String?
+  cnicFront     String?
+  cnicBack      String?
+  licenseFront  String?
+  licenseBack   String?
+  verificationStatus VerificationStatus @default(NOT_SUBMITTED)
+  
+  isBlocked     Boolean   @default(false)
+  
+  bookings      Booking[]
+  tickets       SupportTicket[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Car {
+  id            String      @id @default(cuid())
+  fleetNumber   Int         @default(autoincrement()) // Human readable ID
+  make          String
+  model         String
+  year          Int
+  transmission  String
+  category      CarCategory
+  fuelType      String?     // Optional additional detail
+  seats         Int?
+  
+  // Admin Fields
+  plateNumber   String      @unique
+  status        CarStatus   @default(AVAILABLE)
+  
+  // Visuals
+  imageUrl      String
+  
+  // Pricing
+  rateSelfDrive Int
+  rateWithDriver Int
+  
+  bookings      Booking[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+enum PaymentMethod {
+  JAZZCASH
+  EASYPAISA
+  CARD
+  CASH
+}
+
+enum PaymentStatus {
+  PAID
+  UNPAID
+  PARTIAL
+}
+
+model Booking {
+  id            String        @id @default(cuid())
+  bookingNumber Int           @default(autoincrement()) // Human readable ID
+  
+  // Relations
+  userId        String
+  user          User          @relation(fields: [userId], references: [id])
+  carId         String
+  car           Car           @relation(fields: [carId], references: [id])
+  
+  // Logistics
+  startDate     DateTime
+  endDate       DateTime
+  totalDays     Int
+  
+  // Financials
+  type          BookingType
+  baseRate      Int           // Snapshot of rate at time of booking
+  driverFee     Int           @default(0)
+  securityDeposit Int         @default(0)
+  discount      Int           @default(0)
+  totalAmount   Int           // Final calculated amount (base + fees - discount)
+  
+  // Payment Tracking
+  paymentMethod PaymentMethod?
+  paymentStatus PaymentStatus @default(UNPAID)
+  amountPaid    Int           @default(0)
+  
+  // Status
+  status        BookingStatus @default(PENDING)
+  
+  // Driver Assignment (Admin feature)
+  assignedDriverId String? 
+  assignedDriverName String?
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+
+
+
+
+// Support System
+enum TicketStatus {
+  OPEN
+  WAITING_FOR_HUMAN
+  RESOLVED
+  CLOSED
+}
+
+enum MessageSender {
+  USER
+  AI
+  ADMIN
+  SYSTEM
+}
+
+model SupportTicket {
+  id        String   @id @default(cuid())
+  userId    String?  // Optional: Guest support? For now assume logged in or track by cookie if needed. 
+  // Let's assume for now logged in users or we track by some temp ID. 
+  // The plan implies logged in context mostly, but let's make it optional to be safe, 
+  // though relations usually require it. Let's stick to User relation for now.
+  user      User?    @relation(fields: [userId], references: [id])
+  
+  status    TicketStatus @default(OPEN)
+  
+  messages  SupportMessage[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SupportMessage {
+  id        String   @id @default(cuid())
+  ticketId  String
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id])
+  
+  sender    MessageSender
+  content   String
+  
+  createdAt DateTime @default(now())
+}
+
+model KnowledgeBaseArticle {
+  id        String   @id @default(cuid())
+  title     String
+  content   String
+  embedding Unsupported("vector(384)")? // Local embedding dimension
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

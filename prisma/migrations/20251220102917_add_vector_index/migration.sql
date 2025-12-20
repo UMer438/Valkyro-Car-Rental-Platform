@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS "KnowledgeBaseArticle_embedding_idx" ON "KnowledgeBaseArticle" USING hnsw (embedding vector_cosine_ops);
