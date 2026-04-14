@@ -3,28 +3,47 @@ import { UploadThingError } from "uploadthing/server";
 import { auth } from "@/auth";
 
 const f = createUploadthing();
+const isDev = process.env.NODE_ENV !== "production";
+
+const UNSUPPORTED_IMAGE_MIMES = new Set([
+    "image/heic",
+    "image/heic-sequence",
+    "image/heif",
+    "image/heif-sequence",
+]);
+
+const hasUnsupportedImageType = (files: ReadonlyArray<{ name: string; type: string }>) => {
+    return files.some((file) => {
+        if (UNSUPPORTED_IMAGE_MIMES.has(file.type)) return true;
+        const name = String(file.name || "").toLowerCase();
+        return name.endsWith(".heic") || name.endsWith(".heif") || name.endsWith(".heics") || name.endsWith(".heifs");
+    });
+};
 
 // FileRouter for your app, can contain multiple FileRoutes
 export const ourFileRouter = {
     // Define as many FileRoutes as you like, each with a unique routeSlug
-    imageUploader: f({ image: { maxFileSize: "4MB" } })
+    imageUploader: f({ image: { maxFileSize: "32MB" } })
         // Set permissions and file types for this FileRoute
-        .middleware(async ({ req: _req }) => {
+        .middleware(async ({ files }) => {
             // This code runs on your server before upload
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const user = await auth(_req as any); // Use _req as the request object
+            const session = await auth();
+            
             // If you throw, the user will receive the error message on the client.
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            if (!(user as any)?.user) throw new UploadThingError("Unauthorized");
+            if (!session?.user) throw new UploadThingError("Unauthorized");
+            if (hasUnsupportedImageType(files)) {
+                throw new UploadThingError("Unsupported image type (HEIC/HEIF). Please upload JPG/PNG/WebP instead.");
+            }
 
             // whatever is returned here is accessible in onUploadComplete as `metadata`
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            return { userId: (user as any).user.id };
+            return { userId: session.user.id };
         })
         .onUploadComplete(async ({ metadata, file }) => {
             // This code RUNS ON YOUR SERVER after upload
-            console.log("Upload complete for userId:", metadata.userId);
-            console.log("file url", file.url);
+            if (isDev) {
+                console.log("Upload complete for userId:", metadata.userId);
+                console.log("file url", file.url);
+            }
         }),
 } satisfies FileRouter;
 

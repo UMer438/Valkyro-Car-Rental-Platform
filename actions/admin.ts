@@ -2,7 +2,10 @@
 
 import { checkAdminAccess } from "@/lib/admin-auth"
 import { prisma } from "@/lib/prisma"
-import { revalidatePath } from "next/cache"
+import { revalidatePath, updateTag } from "next/cache"
+import { z } from "zod"
+
+const isDev = process.env.NODE_ENV !== "production"
 
 export async function verifyDocuments(userId: string) {
     const isAdmin = await checkAdminAccess()
@@ -14,6 +17,8 @@ export async function verifyDocuments(userId: string) {
     })
 
     revalidatePath("/admin/bookings")
+    revalidatePath("/admin/customers")
+    updateTag("customers")
     return { success: "User verified" }
 }
 
@@ -41,6 +46,17 @@ export async function approveBooking(bookingId: string, options?: {
     const discountAmount = options?.discount || 0
     const finalTotal = Math.max(0, booking.totalAmount - discountAmount)
 
+    const normalizedPaymentStatus = options?.paymentStatus
+    const normalizedAmountPaid = (() => {
+        const raw = typeof options?.amountPaid === "number" && Number.isFinite(options.amountPaid) ? Math.max(0, Math.floor(options.amountPaid)) : undefined
+        if (!normalizedPaymentStatus) return raw
+        if (normalizedPaymentStatus === "PAID") return finalTotal
+        if (normalizedPaymentStatus === "UNPAID") return 0
+        // PARTIAL
+        if (raw === undefined) return 0
+        return Math.min(raw, finalTotal)
+    })()
+
     // Transaction: Approve Booking + Lock Car + Save Details
     await prisma.$transaction([
         prisma.booking.update({
@@ -51,9 +67,9 @@ export async function approveBooking(bookingId: string, options?: {
                 totalAmount: finalTotal, // Update total with discount applied
                 assignedDriverName: options?.driverName,
                 assignedDriverId: options?.driverId,
-                paymentStatus: options?.paymentStatus,
+                paymentStatus: normalizedPaymentStatus,
                 paymentMethod: options?.paymentMethod,
-                amountPaid: options?.amountPaid
+                amountPaid: normalizedAmountPaid
             }
         }),
         prisma.car.update({
@@ -65,7 +81,60 @@ export async function approveBooking(bookingId: string, options?: {
     revalidatePath("/admin/bookings")
     revalidatePath("/admin/fleet")
     revalidatePath("/bookings") // Update customer view
+    updateTag("cars")
+    updateTag("bookings")
     return { success: "Booking approved" }
+}
+
+export async function updateBookingPayment(
+    bookingId: string,
+    data: {
+        paymentStatus: "PAID" | "UNPAID" | "PARTIAL";
+        paymentMethod?: "CASH" | "CARD" | "JAZZCASH" | "EASYPAISA";
+        amountPaid?: number;
+    }
+) {
+    const isAdmin = await checkAdminAccess()
+    if (!isAdmin) return { error: "Unauthorized" }
+
+    const schema = z.object({
+        paymentStatus: z.enum(["PAID", "UNPAID", "PARTIAL"]),
+        paymentMethod: z.enum(["CASH", "CARD", "JAZZCASH", "EASYPAISA"]).optional(),
+        amountPaid: z.coerce.number().min(0).optional(),
+    })
+
+    const parsed = schema.safeParse(data)
+    if (!parsed.success) return { error: "Invalid payment data" }
+
+    const booking = await prisma.booking.findUnique({
+        where: { id: bookingId },
+        select: { id: true, totalAmount: true }
+    })
+    if (!booking) return { error: "Booking not found" }
+
+    const total = booking.totalAmount
+    const status = parsed.data.paymentStatus
+    const amountPaid = (() => {
+        if (status === "PAID") return total
+        if (status === "UNPAID") return 0
+        const raw = parsed.data.amountPaid ?? 0
+        const safe = Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0
+        return Math.min(safe, total)
+    })()
+
+    await prisma.booking.update({
+        where: { id: bookingId },
+        data: {
+            paymentStatus: status,
+            paymentMethod: parsed.data.paymentMethod,
+            amountPaid,
+        },
+    })
+
+    revalidatePath("/admin/bookings")
+    revalidatePath("/bookings")
+    updateTag("bookings")
+    return { success: true }
 }
 
 export async function rejectBooking(bookingId: string) {
@@ -92,6 +161,8 @@ export async function rejectBooking(bookingId: string) {
 
     revalidatePath("/admin/bookings")
     revalidatePath("/bookings") // Update customer view
+    updateTag("cars")
+    updateTag("bookings")
     return { success: "Booking rejected" }
 }
 
@@ -104,6 +175,7 @@ export async function blockUser(userId: string) {
         data: { isBlocked: true }
     })
     revalidatePath("/admin/customers")
+    updateTag("customers")
 }
 
 export async function unblockUser(userId: string) {
@@ -115,10 +187,8 @@ export async function unblockUser(userId: string) {
         data: { isBlocked: false }
     })
     revalidatePath("/admin/customers")
+    updateTag("customers")
 }
-
-// Car Creation
-import { z } from "zod"
 
 const carSchema = z.object({
     make: z.string().min(2),
@@ -162,9 +232,6 @@ export async function createCar(formData: FormData) {
     const { data } = validation;
 
     try {
-        // Map form values to Prisma Enums
-        // Zod ensures input is "Economy" | "Sedan" | ...
-        // Prisma expects "ECONOMY" | "SEDAN" | ...
         const categoryMap: Record<string, "ECONOMY" | "SEDAN" | "SUV" | "LUXURY"> = {
             "Economy": "ECONOMY",
             "Sedan": "SEDAN",
@@ -172,10 +239,7 @@ export async function createCar(formData: FormData) {
             "Luxury": "LUXURY"
         };
 
-        // Ensure transmission is uppercase if Prisma expects it (it's string in schema, but usually uppercase in conventions)
-        // In schema: transmission String. So it's just a string.
-
-        console.log("Creating car with data:", data);
+        if (isDev) console.log("Creating car with data:", data);
 
         await prisma.car.create({
             data: {
@@ -195,6 +259,7 @@ export async function createCar(formData: FormData) {
             },
         });
         revalidatePath("/admin/fleet")
+        updateTag("cars")
         return { success: true };
     } catch (error) {
         console.error("Failed to create car (Detailed):", error);
@@ -213,6 +278,7 @@ export async function updateCarStatus(carId: string, status: "AVAILABLE" | "MAIN
             data: { status },
         });
         revalidatePath("/admin/fleet");
+        updateTag("cars")
         return { success: true };
     } catch (error) {
         console.error("Failed to update car status:", error);
@@ -239,6 +305,10 @@ export async function deleteCar(carId: string) {
         ]);
 
         revalidatePath("/admin/fleet");
+        revalidatePath("/admin/bookings");
+        revalidatePath("/bookings");
+        updateTag("cars")
+        updateTag("bookings")
         return { success: true };
     } catch (error) {
         console.error("Failed to delete car:", error);
@@ -265,9 +335,203 @@ export async function updateCarDetails(carId: string, data: { rateSelfDrive?: nu
             }
         });
         revalidatePath("/admin/fleet");
+        updateTag("cars")
         return { success: true };
     } catch (error) {
         console.error("Failed to update car details:", error);
         return { error: "Failed to update car details" };
     }
+}
+
+export async function scheduleCarMaintenance(
+    carId: string,
+    data: {
+        dueAt: string;
+        reason: string;
+        urgency: "LOW" | "MEDIUM" | "HIGH";
+    }
+) {
+    const isAdmin = await checkAdminAccess();
+    if (!isAdmin) return { error: "Unauthorized" };
+
+    const schema = z.object({
+        dueAt: z.string().min(1),
+        reason: z.string().min(2).max(200),
+        urgency: z.enum(["LOW", "MEDIUM", "HIGH"]),
+    });
+    const parsed = schema.safeParse(data);
+    if (!parsed.success) return { error: "Invalid maintenance data" };
+
+    const dueDate = new Date(parsed.data.dueAt);
+    if (Number.isNaN(dueDate.getTime())) return { error: "Invalid maintenance date" };
+
+    const car = await prisma.car.findUnique({
+        where: { id: carId },
+        select: { id: true }
+    });
+    if (!car) return { error: "Car not found" };
+
+    await prisma.car.update({
+        where: { id: carId },
+        data: {
+            maintenanceDueAt: dueDate,
+            maintenanceReason: parsed.data.reason,
+            maintenanceUrgency: parsed.data.urgency,
+        }
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/admin/fleet");
+    updateTag("cars");
+    return { success: true };
+}
+
+export async function startCarMaintenance(
+    carId: string,
+    data?: {
+        reason?: string;
+        urgency?: "LOW" | "MEDIUM" | "HIGH";
+    }
+) {
+    const isAdmin = await checkAdminAccess();
+    if (!isAdmin) return { error: "Unauthorized" };
+
+    const car = await prisma.car.findUnique({
+        where: { id: carId },
+        select: { id: true, status: true, maintenanceDueAt: true }
+    });
+    if (!car) return { error: "Car not found" };
+    if (car.status === "BOOKED") return { error: "Car is currently booked" };
+
+    const reason = data?.reason?.trim();
+    await prisma.car.update({
+        where: { id: carId },
+        data: {
+            status: "MAINTENANCE",
+            maintenanceStartedAt: new Date(),
+            maintenanceCompletedAt: null,
+            ...(reason ? { maintenanceReason: reason } : {}),
+            ...(data?.urgency ? { maintenanceUrgency: data.urgency } : {}),
+        }
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/admin/fleet");
+    updateTag("cars");
+    return { success: true };
+}
+
+export async function completeCarMaintenance(carId: string) {
+    const isAdmin = await checkAdminAccess();
+    if (!isAdmin) return { error: "Unauthorized" };
+
+    const car = await prisma.car.findUnique({
+        where: { id: carId },
+        select: { id: true, status: true }
+    });
+    if (!car) return { error: "Car not found" };
+    if (car.status === "BOOKED") return { error: "Car is currently booked" };
+
+    await prisma.car.update({
+        where: { id: carId },
+        data: {
+            status: "AVAILABLE",
+            maintenanceCompletedAt: new Date(),
+            maintenanceStartedAt: null,
+            maintenanceDueAt: null,
+            maintenanceReason: null,
+            maintenanceUrgency: null,
+        }
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/admin/fleet");
+    updateTag("cars");
+    return { success: true };
+}
+
+export async function getAdminCarsList() {
+    const isAdmin = await checkAdminAccess();
+    if (!isAdmin) return { error: "Unauthorized" };
+
+    const cars = await prisma.car.findMany({
+        select: {
+            id: true,
+            make: true,
+            model: true,
+            plateNumber: true,
+            status: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 200,
+    });
+
+    return { cars };
+}
+
+type MaintenanceUrgency = "LOW" | "MEDIUM" | "HIGH";
+
+export async function getUpcomingMaintenanceList(limit: number = 10) {
+    const isAdmin = await checkAdminAccess();
+    if (!isAdmin) return { error: "Unauthorized" };
+
+    const now = new Date();
+    const horizon = new Date(now);
+    horizon.setDate(horizon.getDate() + 30);
+
+    const cars = await prisma.car.findMany({
+        where: {
+            OR: [
+                { status: "MAINTENANCE" },
+                { maintenanceDueAt: { not: null, lte: horizon } },
+            ],
+        },
+        select: {
+            id: true,
+            make: true,
+            model: true,
+            plateNumber: true,
+            status: true,
+            maintenanceDueAt: true,
+            maintenanceReason: true,
+            maintenanceUrgency: true,
+            maintenanceStartedAt: true,
+        },
+        take: 200,
+    });
+
+    const urgencyRank: Record<MaintenanceUrgency, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 };
+
+    const items = cars
+        .map((c) => ({
+            carId: c.id,
+            carLabel: `${c.make} ${c.model} (${c.plateNumber})`,
+            make: c.make,
+            model: c.model,
+            plateNumber: c.plateNumber,
+            status: c.status,
+            dueAt: c.maintenanceDueAt ? c.maintenanceDueAt.toISOString() : null,
+            startedAt: c.maintenanceStartedAt ? c.maintenanceStartedAt.toISOString() : null,
+            reason: c.maintenanceReason,
+            urgency: c.maintenanceUrgency as MaintenanceUrgency | null,
+        }))
+        .sort((a, b) => {
+            // In-progress maintenance first
+            const aIn = a.status === "MAINTENANCE" ? 0 : 1;
+            const bIn = b.status === "MAINTENANCE" ? 0 : 1;
+            if (aIn !== bIn) return aIn - bIn;
+
+            // Then by due date (soonest first)
+            const aDue = a.dueAt ? new Date(a.dueAt).getTime() : Number.POSITIVE_INFINITY;
+            const bDue = b.dueAt ? new Date(b.dueAt).getTime() : Number.POSITIVE_INFINITY;
+            if (aDue !== bDue) return aDue - bDue;
+
+            // Then by urgency
+            const aUrg = a.urgency ? urgencyRank[a.urgency] : 999;
+            const bUrg = b.urgency ? urgencyRank[b.urgency] : 999;
+            return aUrg - bUrg;
+        })
+        .slice(0, limit);
+
+    return { items, horizonDays: 30 };
 }

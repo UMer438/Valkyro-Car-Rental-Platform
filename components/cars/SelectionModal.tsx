@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { X, UserCheck, Key, ShieldCheck, AlertCircle } from "lucide-react";
-import { Car } from "@/types/car";
+import type { Car } from "@/types/car";
 
 interface SelectionModalProps {
     isOpen: boolean;

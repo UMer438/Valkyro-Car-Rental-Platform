@@ -12,10 +12,11 @@ export const Hero = ({ isLoggedIn = false }: { isLoggedIn?: boolean }) => {
             <div className="absolute inset-0 z-0">
                 <div className="absolute inset-0 bg-black/60 z-10" /> {/* Dark Overlay for Image */}
                 <Image
-                    src="https://images.unsplash.com/photo-1617788138017-80ad40651399?auto=format&fit=crop&q=80"
+                    src="https://images.unsplash.com/photo-1617788138017-80ad40651399?auto=format&fit=crop&q=80&w=1920"
                     alt="Luxury Car Background"
                     fill
                     priority
+                    sizes="100vw"
                     className="object-cover opacity-80"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-slate-950/50 z-20" />

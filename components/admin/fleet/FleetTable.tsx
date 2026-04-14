@@ -5,7 +5,7 @@ import { ArrowUpDown } from "lucide-react"
 
 
 import { DataTable } from "@/components/ui/data-table"
-import { Car, CarStatus } from "@/types/car"
+import type { Car, CarStatus } from "@/types/car"
 import Image from "next/image"
 
 const StatusBadge = ({ status }: { status: string }) => {
@@ -38,11 +38,19 @@ export const columns: ColumnDef<Car>[] = [
         accessorKey: "image",
         header: "Car",
         cell: ({ row }) => {
+            if (!row.original.image) {
+                return (
+                    <div className="flex h-12 w-20 items-center justify-center rounded-md bg-slate-100 text-[10px] text-slate-500">
+                        No image
+                    </div>
+                )
+            }
             return <div className="relative h-12 w-20 rounded-md overflow-hidden bg-slate-100">
                 <Image
                     src={row.original.image}
                     alt={row.original.model}
                     fill
+                    unoptimized
                     className="object-cover"
                 />
             </div>

@@ -5,9 +5,31 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { CheckCircle, Printer } from "lucide-react";
 import { format } from "date-fns";
 
+type DateLike = string | number | Date;
+
+type ReceiptBooking = {
+    id: string;
+    bookingNumber?: number | null;
+    updatedAt: DateLike;
+    startDate: DateLike;
+    endDate: DateLike;
+    totalDays: number;
+    type: "SELF_DRIVE" | "WITH_DRIVER" | string;
+    baseRate: number;
+    driverFee: number;
+    securityDeposit: number;
+    discount: number;
+    totalAmount: number;
+    amountPaid?: number | null;
+    paymentStatus?: "PAID" | "UNPAID" | "PARTIAL" | string | null;
+    paymentMethod?: "CASH" | "CARD" | "JAZZCASH" | "EASYPAISA" | string | null;
+    assignedDriverName?: string | null;
+    user?: { name?: string | null; email?: string | null; phone?: string | null } | null;
+    car?: { make?: string | null; model?: string | null; plateNumber?: string | null } | null;
+};
+
 interface ReceiptModalProps {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    booking: any;
+    booking: ReceiptBooking | null;
     isOpen: boolean;
     onClose: () => void;
 }
@@ -15,6 +37,7 @@ interface ReceiptModalProps {
 export const ReceiptModal = ({ booking, isOpen, onClose }: ReceiptModalProps) => {
 
     if (!booking) return null;
+    const baseRate = Number.isFinite(booking.baseRate) ? booking.baseRate : 0;
 
     const handlePrint = () => {
         window.print();
@@ -100,10 +123,10 @@ export const ReceiptModal = ({ booking, isOpen, onClose }: ReceiptModalProps) =>
                             </div>
                         </div>
 
-                        <div className="bg-slate-50 rounded-b-lg p-4 space-y-2 text-sm border border-t-0 border-slate-100">
+                            <div className="bg-slate-50 rounded-b-lg p-4 space-y-2 text-sm border border-t-0 border-slate-100">
                             <div className="flex justify-between">
                                 <span className="text-slate-600">Base Rental ({booking.totalDays} days)</span>
-                                <span className="font-medium">PKR {(booking.baseRate * booking.totalDays).toLocaleString()}</span>
+                                <span className="font-medium">PKR {(baseRate * booking.totalDays).toLocaleString()}</span>
                             </div>
                             {booking.driverFee > 0 && (
                                 <div className="flex justify-between">

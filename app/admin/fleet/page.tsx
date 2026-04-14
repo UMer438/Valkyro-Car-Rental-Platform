@@ -1,26 +1,32 @@
 import { prisma } from "@/lib/prisma";
 import { FleetTable } from "@/components/admin/fleet/FleetTable";
 import { AddCarSheet } from "@/components/admin/fleet/AddCarSheet";
-import { Car, CarStatus } from "@/types/car";
+import type { Car, CarStatus } from "@/types/car";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
+import { unstable_cache } from "next/cache";
 
 export const dynamic = "force-dynamic";
 
+const getFleetCars = unstable_cache(
+    async () =>
+        prisma.car.findMany({
+            orderBy: { createdAt: "desc" },
+        }),
+    ["admin-fleet-cars"],
+    { revalidate: 10, tags: ["cars"] }
+);
+
 export default async function AdminFleetPage() {
     const session = await auth();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if ((session?.user as any)?.role !== "ADMIN") return redirect("/");
+    if (session?.user?.role !== "ADMIN") return redirect("/");
 
-    const dbCars = await prisma.car.findMany({
-        orderBy: { createdAt: 'desc' }
-    });
+    const dbCars = await getFleetCars();
 
     // Map DB cars to UI Type
     const cars: Car[] = dbCars.map(c => ({
         id: c.id,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        fleetNumber: (c as any).fleetNumber,
+        fleetNumber: c.fleetNumber,
         make: c.make,
         model: c.model,
         year: c.year,

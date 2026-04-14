@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import { User } from "@prisma/client"
 import {
     Dialog,
     DialogContent,
@@ -17,9 +16,10 @@ import { toast } from "sonner"
 import Image from "next/image"
 import { Ban, CheckCircle } from "lucide-react"
 import { format } from "date-fns"
+import type { CustomerRow } from "@/types/customer"
 
 interface CustomerDetailDialogProps {
-    customer: User | null
+    customer: CustomerRow | null
     open: boolean
     onOpenChange: (open: boolean) => void
 }
@@ -149,4 +149,3 @@ export function CustomerDetailDialog({ customer, open, onOpenChange }: CustomerD
         </Dialog>
     )
 }
-

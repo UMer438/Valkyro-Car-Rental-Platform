@@ -1,0 +1,15 @@
+version: '3.8'
+
+services:
+  valkyro-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      # It defaults to your environment variables present at runtime.
+    env_file:
+      - .env
+    restart: unless-stopped

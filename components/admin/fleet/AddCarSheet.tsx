@@ -64,6 +64,18 @@ export function AddCarSheet() {
         rateDriver: string;
     }
 
+    const filterUnsupportedImages = (files: File[]) => {
+        const supported = files.filter((file) => {
+            const t = String(file.type || "").toLowerCase();
+            const n = String(file.name || "").toLowerCase();
+            return !(t.includes("heic") || t.includes("heif") || n.endsWith(".heic") || n.endsWith(".heif") || n.endsWith(".heics") || n.endsWith(".heifs"));
+        });
+        if (supported.length !== files.length) {
+            toast.error("HEIC/HEIF images aren’t supported. Please upload JPG/PNG/WebP.");
+        }
+        return supported;
+    };
+
     const onSubmit = async (data: CarFormData) => {
         if (!imageUrl) {
             toast.error("Please upload a car image")
@@ -114,36 +126,42 @@ export function AddCarSheet() {
                     </SheetDescription>
                 </SheetHeader>
 
-                <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 mt-6">
-                    {/* Image Upload Area */}
-                    {/* Image Upload Area */}
-                    <div className="border-2 border-dashed border-slate-300 rounded-lg p-6 flex flex-col items-center justify-center bg-slate-50">
-                        {imageUrl ? (
-                            <div className="relative w-full h-40 mb-4">
-                                <Image
-                                    src={imageUrl}
+	                <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 mt-6">
+	                    {/* Image Upload Area */}
+	                    <div className="border-2 border-dashed border-slate-300 rounded-lg p-6 flex flex-col items-center justify-center bg-slate-50">
+	                        {imageUrl ? (
+	                            <div className="relative w-full h-40 mb-4">
+	                                <Image
+	                                    src={imageUrl}
                                     alt="Car preview"
                                     fill
+                                    unoptimized
                                     className="object-cover rounded-md"
                                 />
                             </div>
                         ) : (
-                            <div className="mb-4 text-center">
-                                <p className="text-sm font-medium text-slate-700 mb-2">Upload Car Image</p>
-                                <UploadButton
-                                    endpoint="imageUploader"
-                                    onClientUploadComplete={(res) => {
-                                        if (res && res[0]) {
-                                            setImageUrl(res[0].url)
-                                            toast.success("Image Uploaded")
-                                        }
-                                    }}
-                                    onUploadError={(error: Error) => {
-                                        toast.error(`ERROR! ${error.message}`)
-                                    }}
-                                />
-                            </div>
-                        )}
+	                            <div className="mb-4 text-center">
+	                                <p className="text-sm font-medium text-slate-700 mb-2">Upload Car Image</p>
+	                                <UploadButton
+	                                    endpoint="imageUploader"
+	                                    onBeforeUploadBegin={filterUnsupportedImages}
+	                                    onClientUploadComplete={(res) => {
+	                                        const file = res?.[0]
+	                                        const url = file?.ufsUrl ?? file?.url
+	                                        if (url) {
+	                                            setImageUrl(url)
+	                                            toast.success("Image uploaded")
+	                                        } else {
+	                                            toast.error("Upload succeeded but no image URL was returned")
+	                                        }
+	                                    }}
+	                                    onUploadError={(error: Error) => {
+	                                        toast.error(`ERROR! ${error.message}`)
+	                                    }}
+	                                />
+	                                <p className="text-[10px] text-slate-400 mt-2">Recommended: 1200x800px (3:2 ratio)</p>
+	                            </div>
+	                        )}
                         {imageUrl && (
                             <Button variant="outline" size="sm" onClick={() => setImageUrl("")} type="button">
                                 Remove Image

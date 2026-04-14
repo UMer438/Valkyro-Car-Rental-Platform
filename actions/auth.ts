@@ -3,6 +3,7 @@
 import { z } from "zod"
 import { prisma } from "@/lib/prisma"
 import { hash } from "bcryptjs"
+import { Prisma } from "@prisma/client"
 
 const registerSchema = z.object({
     username: z.string().min(3, "Username must be at least 3 characters").regex(/^[a-zA-Z0-9_]+$/, "Username can only contain letters, numbers, and underscores"),
@@ -12,8 +13,7 @@ const registerSchema = z.object({
     name: z.string().optional(), // Keeping it optional just in case, but form might not send it
 })
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function registerUser(data: any) {
+export async function registerUser(data: unknown) {
     const validation = registerSchema.safeParse(data)
 
     if (!validation.success) {
@@ -23,11 +23,14 @@ export async function registerUser(data: any) {
     const { username, phone, email, password, name } = validation.data
 
     try {
-        // Build OR query based on what's provided
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const orConditions: any[] = [{ username: { equals: username, mode: 'insensitive' } }];
-        if (email && email.length > 0) {
-            orConditions.push({ email: { equals: email, mode: 'insensitive' } });
+        // Clean email - send null if empty string
+        const finalEmail = email && email.length > 0 ? email : null
+
+        const orConditions: Prisma.UserWhereInput[] = [
+            { username: { equals: username, mode: "insensitive" } },
+        ]
+        if (finalEmail) {
+            orConditions.push({ email: { equals: finalEmail, mode: "insensitive" } })
         }
 
         const existingUser = await prisma.user.findFirst({
@@ -42,10 +45,7 @@ export async function registerUser(data: any) {
 
         const hashedPassword = await hash(password, 10)
 
-        // Clean email - send null if empty string
-        const finalEmail = (email && email.length > 0) ? email : null;
-
-        const user = await prisma.user.create({
+        await prisma.user.create({
             data: {
                 username,
                 phone,
@@ -56,7 +56,7 @@ export async function registerUser(data: any) {
             }
         })
 
-        return { success: true, user }
+        return { success: true }
     } catch (error) {
         console.error("Registration failed:", error)
         return { error: "Registration failed" }

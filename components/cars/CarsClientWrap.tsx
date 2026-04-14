@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Car } from "@/types/car";
+import type { Car } from "@/types/car";
 import { CarCard } from "@/components/cars/CarCard";
 import { SelectionModal } from "@/components/cars/SelectionModal";
 import { MotionWrapper } from "@/components/ui/MotionWrapper";

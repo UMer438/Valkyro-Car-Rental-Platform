@@ -3,7 +3,6 @@
 import { ColumnDef } from "@tanstack/react-table"
 import { MoreHorizontal, Ban, CheckCircle } from "lucide-react"
 import { useState } from "react"
-import { User } from "@prisma/client"
 import { format } from "date-fns"
 
 import { Button } from "@/components/ui/button"
@@ -20,14 +19,14 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { CustomerDetailDialog } from "./CustomerDetailDialog"
 import { blockUser, unblockUser } from "@/actions/admin"
 import { toast } from "sonner"
+import type { CustomerRow } from "@/types/customer"
 
-export const columns: ColumnDef<User>[] = [
+export const columns: ColumnDef<CustomerRow>[] = [
     {
         accessorKey: "serialNumber",
         header: "ID",
         cell: ({ row }) => {
-            const serial = (row.original as { serialNumber?: string | number }).serialNumber;
-            return <span className="font-mono text-xs text-slate-500">#{serial ?? "?"}</span>
+            return <span className="font-mono text-xs text-slate-500">#{row.original.serialNumber}</span>
         }
     },
     {
@@ -41,7 +40,7 @@ export const columns: ColumnDef<User>[] = [
                 </Avatar>
                 <div>
                     <div className="font-medium text-slate-900">{row.original.name || "Unnamed"}</div>
-                    <div className="text-xs text-slate-500">{row.original.email}</div>
+                    <div className="text-xs text-slate-500">{row.original.email || ""}</div>
                 </div>
             </div>
         }
@@ -133,8 +132,8 @@ export const columns: ColumnDef<User>[] = [
     },
 ]
 
-export function CustomerTable({ data }: { data: User[] }) {
-    const [selectedCustomer, setSelectedCustomer] = useState<User | null>(null)
+export function CustomerTable({ data }: { data: CustomerRow[] }) {
+    const [selectedCustomer, setSelectedCustomer] = useState<CustomerRow | null>(null)
     const [open, setOpen] = useState(false)
 
     return (

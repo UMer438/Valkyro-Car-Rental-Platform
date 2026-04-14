@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Fuel, Gauge, Users } from "lucide-react"; // Changed Icons
 import { motion } from "framer-motion";
+import { useState } from "react";
 
 interface HomeCarCardProps {
     car: Car & { rates?: { selfDrive: number; withDriver: number } };
@@ -12,6 +13,10 @@ interface HomeCarCardProps {
 }
 
 export const HomeCarCard = ({ car, onRent }: HomeCarCardProps) => {
+    const imageSrc = typeof car.imageUrl === "string" ? car.imageUrl.trim() : "";
+    const [erroredSrc, setErroredSrc] = useState<string | null>(null);
+    const imageError = erroredSrc === imageSrc;
+
     return (
         <motion.div
             whileHover={{ y: -5 }}
@@ -19,12 +24,20 @@ export const HomeCarCard = ({ car, onRent }: HomeCarCardProps) => {
         >
             {/* Image Section */}
             <div className="relative aspect-[4/3] w-full bg-slate-950 overflow-hidden">
-                <Image
-                    src={car.imageUrl}
-                    alt={`${car.make} ${car.model}`}
-                    fill
-                    className="object-cover transition-transform duration-500 group-hover:scale-105"
-                />
+                {imageSrc && !imageError ? (
+                    <Image
+                        src={imageSrc}
+                        alt={`${car.make} ${car.model}`}
+                        fill
+                        unoptimized
+                        className="object-cover transition-transform duration-500 group-hover:scale-105"
+                        onError={() => setErroredSrc(imageSrc)}
+                    />
+                ) : (
+                    <div className="flex h-full w-full items-center justify-center text-xs text-slate-500">
+                        No image
+                    </div>
+                )}
                 <div className="absolute top-4 left-4">
                     <span className="bg-slate-950/90 backdrop-blur-sm text-white text-[10px] font-bold uppercase tracking-wider px-3 py-1 rounded-full border border-slate-800">
                         {car.year}

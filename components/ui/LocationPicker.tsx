@@ -55,6 +55,12 @@ export const LocationPicker = ({ onLocationSelect, onClose, initialLocation }: L
     const [address, setAddress] = useState("");
     const [isLoadingAddress, setIsLoadingAddress] = useState(false);
 
+    const isSearchResult = (value: unknown): value is { lat: string; lon: string } => {
+        if (!value || typeof value !== "object") return false;
+        const v = value as Record<string, unknown>;
+        return typeof v.lat === "string" && typeof v.lon === "string";
+    };
+
     // Geocoding function using Nominatim
     const fetchAddress = async (lat: number, lng: number) => {
         setIsLoadingAddress(true);
@@ -148,8 +154,8 @@ export const LocationPicker = ({ onLocationSelect, onClose, initialLocation }: L
                                 setIsLoadingAddress(true);
                                 fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(address)}`)
                                     .then(res => res.json())
-                                    .then((data: any[]) => { // eslint-disable-line @typescript-eslint/no-explicit-any
-                                        if (data && data.length > 0) {
+                                    .then((data: unknown) => {
+                                        if (Array.isArray(data) && data.length > 0 && isSearchResult(data[0])) {
                                             const { lat, lon } = data[0];
                                             setMarkerPosition({ lat: parseFloat(lat), lng: parseFloat(lon) });
                                         } else {

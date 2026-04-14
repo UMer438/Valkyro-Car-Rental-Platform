@@ -5,55 +5,92 @@ import { CheckCircle2, XCircle, Loader2, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState, Suspense } from "react";
-import { getBookingStatus } from "@/actions/customer";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { BookingStatus } from "@prisma/client";
-
-import { getBookingDetails } from "@/actions/customer"; // Need to create this or expose prisma fetch
 import { ReceiptModal } from "@/components/bookings/ReceiptModal";
 import { FileText } from "lucide-react";
+
+type ReceiptBooking = {
+    id: string;
+    bookingNumber: number | null;
+    status: BookingStatus;
+    paymentMethod: string | null;
+    paymentStatus: string;
+    amountPaid: number;
+    discount: number;
+    totalAmount: number;
+    type: string;
+    baseRate: number;
+    driverFee: number;
+    securityDeposit: number;
+    totalDays: number;
+    startDate: string;
+    endDate: string;
+    assignedDriverId: string | null;
+    assignedDriverName: string | null;
+    updatedAt: string;
+    car: {
+        make: string;
+        model: string;
+        plateNumber: string;
+    };
+    user: {
+        name: string | null;
+        email: string | null;
+        phone: string | null;
+    };
+};
 
 function SuccessContent() {
     const searchParams = useSearchParams();
     const bookingId = searchParams.get("id") || "PENDING";
-    const [status, setStatus] = useState<BookingStatus | "LOADING">("PENDING");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const [bookingDetails, setBookingDetails] = useState<any>(null); // For receipt
+    const [status, setStatus] = useState<BookingStatus | "LOADING">("LOADING");
+    const [bookingDetails, setBookingDetails] = useState<ReceiptBooking | null>(null);
     const [isReceiptOpen, setIsReceiptOpen] = useState(false);
+    const inFlightRef = useRef(false);
 
     // Polling Logic
     useEffect(() => {
         if (!bookingId || bookingId === "PENDING") return;
+        let cancelled = false;
+        let interval: ReturnType<typeof setInterval> | null = null;
 
-        const checkStatus = async () => {
-            // Updated to fetch full details if we don't have them or just status if pending
-            if (status === "CONFIRMED" && !bookingDetails) {
-                const result = await getBookingDetails(bookingId);
-                if (result && !result.error) {
-                    setBookingDetails(result.booking);
+        const fetchBooking = async () => {
+            if (document.hidden) return;
+            if (inFlightRef.current) return;
+            inFlightRef.current = true;
+            try {
+                const res = await fetch(
+                    `/api/bookings/status?id=${encodeURIComponent(bookingId)}`,
+                    { cache: "no-store" }
+                );
+                if (!res.ok) return;
+                const data = (await res.json()) as { booking?: ReceiptBooking };
+                if (!data.booking) return;
+                if (cancelled) return;
+
+                setStatus(data.booking.status);
+                setBookingDetails(data.booking);
+
+                if (data.booking.status !== "PENDING" && interval) {
+                    clearInterval(interval);
+                    interval = null;
                 }
-            } else {
-                const result = await getBookingStatus(bookingId);
-                if (result && !result.error && result.status) {
-                    setStatus(result.status);
-                    // If confirmed, trigger detail fetch next cycle or immediately
-                    if (result.status === "CONFIRMED") {
-                        // Fetch details immediately
-                        const details = await getBookingDetails(bookingId);
-                        if (details?.booking) setBookingDetails(details.booking);
-                    }
-                }
+            } catch {
+                // Ignore transient polling errors.
+            } finally {
+                inFlightRef.current = false;
             }
         };
 
-        // Check immediately
-        checkStatus();
+        fetchBooking();
+        interval = setInterval(fetchBooking, 10000);
 
-        // Poll every 3 seconds
-        const interval = setInterval(checkStatus, 3000);
-
-        return () => clearInterval(interval);
-    }, [bookingId, status, bookingDetails]);
+        return () => {
+            cancelled = true;
+            if (interval) clearInterval(interval);
+        };
+    }, [bookingId]);
 
     const isConfirmed = status === "CONFIRMED";
     const isRejected = status === "REJECTED" || status === "CANCELLED";

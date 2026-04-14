@@ -2,8 +2,8 @@
 
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
-import { BookingType } from "@prisma/client"
-import { revalidatePath } from "next/cache"
+import { BookingType, PaymentMethod } from "@prisma/client"
+import { revalidatePath, updateTag } from "next/cache"
 import { z } from "zod"
 import bcrypt from "bcryptjs"
 
@@ -48,8 +48,7 @@ const BookingSchema = z.object({
     paymentMethod: z.enum(["JAZZCASH", "EASYPAISA", "CARD", "CASH"]).optional(),
 })
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function createBooking(data: any) {
+export async function createBooking(data: unknown) {
     const session = await auth()
 
     // Check for user ID instead of email (since email checks fail for username-only users)
@@ -61,7 +60,6 @@ export async function createBooking(data: any) {
 
     const validatedFields = BookingSchema.safeParse(data)
     if (!validatedFields.success) {
-        console.error("Validation Error:", validatedFields.error.flatten());
         return { error: "Invalid booking data: " + JSON.stringify(validatedFields.error.flatten()) }
     }
 
@@ -86,11 +84,6 @@ export async function createBooking(data: any) {
 
     // DB Transaction
     try {
-        // Log payload for debugging
-        console.log("Creating booking with payload:", {
-            userId, carId: car.id, startDate: start, endDate: end, totalAmount, paymentMethod
-        });
-
         const booking = await prisma.booking.create({
             data: {
                 user: { connect: { id: userId } },
@@ -104,40 +97,40 @@ export async function createBooking(data: any) {
                 securityDeposit,
                 totalAmount,
                 status: "PENDING",
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                paymentMethod: (paymentMethod || "CASH") as any
+                paymentMethod: (paymentMethod || "CASH") as PaymentMethod
             }
         })
 
         revalidatePath("/bookings")
         revalidatePath("/admin/bookings")
+        updateTag("bookings")
         return { success: "Booking request submitted!", bookingId: booking.id }
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error("Prisma Booking Create Error:", error)
-        // Return the actual error message for debugging
-        return { error: `Database Error: ${error.message}` }
+        const message = error instanceof Error ? error.message : "Unknown error"
+        return { error: `Database Error: ${message}` }
     }
 }
 
-export async function getBookingStatus(bookingId: string) {
-    try {
-        const booking = await prisma.booking.findUnique({
-            where: { id: bookingId },
-            select: { status: true, id: true, paymentStatus: true }
-        });
-        if (!booking) return { error: "Not found" };
-        return {
-            status: booking.status,
-            paymentStatus: booking.paymentStatus ?? "UNPAID"
-        };
-    } catch {
-        return { error: "Failed to fetch status" };
-    }
-}
+type CustomerBooking = {
+    id: string;
+    status: string;
+    paymentStatus: string;
+    bookingNumber: number | null;
+    startDate: Date;
+    endDate: Date;
+    totalAmount: number;
+    car: {
+        make: string;
+        model: string;
+        year: number;
+        imageUrl: string;
+    };
+};
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function getCustomerBookings(userId: string): Promise<any> {
+export async function getCustomerBookings(
+    userId: string
+): Promise<{ bookings: CustomerBooking[] } | { error: string }> {
     try {
         const bookings = await prisma.booking.findMany({
             where: { userId: userId },
@@ -162,24 +155,11 @@ export async function getCustomerBookings(userId: string): Promise<any> {
                 createdAt: 'desc'
             }
         });
-        return { bookings };
+        return { bookings: bookings as CustomerBooking[] };
     } catch {
         return { error: "Failed to fetch details" };
     }
 }
-
-export async function getBookingDetails(bookingId: string) {
-    try {
-        const booking = await prisma.booking.findUnique({
-            where: { id: bookingId },
-            include: { car: true, user: true }
-        });
-        return booking ? { booking } : { error: "Not found" };
-    } catch {
-        return { error: "Failed to fetch booking details" };
-    }
-}
-// ... existing imports ...
 
 // Document Verification Schema
 const VerificationSchema = z.object({
@@ -210,58 +190,10 @@ export async function submitVerificationDocs(data: z.infer<typeof VerificationSc
                 verificationStatus: "PENDING"
             }
         })
+        updateTag("customers")
         return { success: "Documents submitted successfully" }
     } catch (error) {
         console.error("Verification Submision Error:", error)
         return { error: "Failed to submit documents" }
-    }
-}
-// Polling mechanism for Booking Notifications
-export async function getLatestBookingUpdates(lastChecked: number) {
-    const session = await auth();
-    const userId = session?.user?.id;
-
-    if (!userId) return { updates: [] };
-
-    try {
-        const lastCheckedDate = new Date(lastChecked);
-
-        // Find bookings updated SINCE the last check
-        const updates = await prisma.booking.findMany({
-            where: {
-                userId: userId,
-                updatedAt: {
-                    gt: lastCheckedDate
-                },
-                // Only notify for final states or important changes
-                status: {
-                    in: ["CONFIRMED", "REJECTED", "CANCELLED"]
-                }
-            },
-            select: {
-                id: true,
-                status: true,
-                bookingNumber: true,
-                car: {
-                    select: {
-                        make: true,
-                        model: true
-                    }
-                }
-            },
-            orderBy: {
-                updatedAt: 'desc'
-            }
-        });
-
-        // Debug log
-        if (updates.length > 0) {
-            console.log(`Found ${updates.length} updates for user ${userId} since ${lastCheckedDate.toISOString()}`);
-        }
-
-        return { updates };
-    } catch (error) {
-        console.error("Polling Error:", error);
-        return { updates: [] };
     }
 }

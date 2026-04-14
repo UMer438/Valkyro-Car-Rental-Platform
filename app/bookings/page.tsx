@@ -4,16 +4,50 @@ import { redirect } from "next/navigation";
 import { Navbar } from "@/components/Navbar";
 import { BookingsClient } from "@/components/bookings/BookingsClient";
 
+export const dynamic = "force-dynamic";
+
 export default async function CustomerBookingsPage() {
     const session = await auth();
-    // Use user ID check since email might be optional/missing
-    const userId = (session?.user as unknown as { id: string })?.id;
+    const userId = session?.user?.id;
 
     if (!userId) redirect("/login");
 
     const bookings = await prisma.booking.findMany({
-        where: { userId: userId },
-        include: { car: true, user: true },
+        where: { userId },
+        select: {
+            id: true,
+            status: true,
+            paymentStatus: true,
+            paymentMethod: true,
+            amountPaid: true,
+            discount: true,
+            driverFee: true,
+            securityDeposit: true,
+            bookingNumber: true,
+            startDate: true,
+            endDate: true,
+            totalDays: true,
+            baseRate: true,
+            totalAmount: true,
+            type: true,
+            updatedAt: true,
+            car: {
+                select: {
+                    make: true,
+                    model: true,
+                    year: true,
+                    plateNumber: true,
+                    imageUrl: true,
+                },
+            },
+            user: {
+                select: {
+                    name: true,
+                    email: true,
+                    phone: true,
+                },
+            },
+        },
         orderBy: { createdAt: "desc" }
     });
 

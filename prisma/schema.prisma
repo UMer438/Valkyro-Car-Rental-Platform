@@ -1,6 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -36,6 +33,12 @@ enum CarCategory {
   LUXURY
   SUV
   SEDAN
+}
+
+enum MaintenanceUrgency {
+  LOW
+  MEDIUM
+  HIGH
 }
 
 enum BookingStatus {
@@ -96,6 +99,13 @@ model Car {
   
   // Visuals
   imageUrl      String
+
+  // Maintenance (simple current + next)
+  maintenanceDueAt       DateTime?
+  maintenanceReason      String?
+  maintenanceUrgency     MaintenanceUrgency?
+  maintenanceStartedAt   DateTime?
+  maintenanceCompletedAt DateTime?
   
   // Pricing
   rateSelfDrive Int
@@ -179,10 +189,7 @@ enum MessageSender {
 
 model SupportTicket {
   id        String   @id @default(cuid())
-  userId    String?  // Optional: Guest support? For now assume logged in or track by cookie if needed. 
-  // Let's assume for now logged in users or we track by some temp ID. 
-  // The plan implies logged in context mostly, but let's make it optional to be safe, 
-  // though relations usually require it. Let's stick to User relation for now.
+  userId    String?
   user      User?    @relation(fields: [userId], references: [id])
   
   status    TicketStatus @default(OPEN)
@@ -200,6 +207,7 @@ model SupportMessage {
   
   sender    MessageSender
   content   String
+  isRead    Boolean  @default(false)
   
   createdAt DateTime @default(now())
 }

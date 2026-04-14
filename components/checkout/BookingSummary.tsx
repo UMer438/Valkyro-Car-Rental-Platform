@@ -1,6 +1,6 @@
 "use client";
 
-import { Car } from "@/types/car";
+import type { Car } from "@/types/car";
 import { ShieldCheck, Info } from "lucide-react";
 import Image from "next/image";
 

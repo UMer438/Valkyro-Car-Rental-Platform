@@ -1,15 +1,24 @@
 import { prisma } from "@/lib/prisma";
 import { CarsClientWrap } from "@/components/cars/CarsClientWrap";
-import { Car } from "@/types/car";
+import type { Car } from "@/types/car";
 import { Navbar } from "@/components/Navbar";
+import { unstable_cache } from "next/cache";
 
 export const dynamic = "force-dynamic";
 
+const getAvailableCars = unstable_cache(
+    async () =>
+        prisma.car.findMany({
+            where: { status: "AVAILABLE" },
+            orderBy: { createdAt: "desc" },
+        }),
+    ["cars-available"],
+    { revalidate: 10, tags: ["cars"] }
+);
+
 export default async function CarsPage() {
     // Fetch from DB
-    const dbCars = await prisma.car.findMany({
-        where: { status: "AVAILABLE" }
-    });
+    const dbCars = await getAvailableCars();
 
     // Map to UI Type
     const cars: Car[] = dbCars.map((car) => ({

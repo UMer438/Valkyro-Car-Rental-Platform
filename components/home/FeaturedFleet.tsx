@@ -1,27 +1,33 @@
 import { prisma } from "@/lib/prisma";
-import { CarCard } from "@/components/cars/CarCard"; // Assuming we have a card or will adapt
+import { CarCard } from "@/components/cars/CarCard";
 import { Button } from "@/components/ui/button";
 import { Car } from "@prisma/client";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { unstable_cache } from "next/cache";
+
+const getFeaturedFleetCars = unstable_cache(
+    async () =>
+        prisma.car.findMany({
+            orderBy: { createdAt: "desc" },
+            take: 6,
+        }),
+    ["featured-fleet-cars"],
+    { revalidate: 30, tags: ["cars"] }
+);
 
 export async function FeaturedFleet() {
-    // Fetch ALL cars, ordered nicely.
-    // Wrapped in try/catch to prevent page crash if DB is unreachable.
     let cars: Car[] = [];
     try {
-        cars = await prisma.car.findMany({
-            orderBy: { createdAt: 'desc' },
-            take: 6
-        });
+        cars = await getFeaturedFleetCars();
     } catch (error) {
         console.error("Failed to fetch featured fleet:", error);
     }
 
     return (
-        <section className="relative z-10 pt-32 pb-32 bg-slate-50 dark:bg-slate-900 border-t border-white/10"> {/* Professional Spacing: pt-32 */}
+        <section className="relative z-10 pt-32 pb-32 bg-slate-50 dark:bg-slate-900 border-t border-white/10">
             <div className="container px-4 mx-auto">
-                <div className="mb-16 space-y-6 text-left"> {/* Explicit Left Align */}
+                <div className="mb-16 space-y-6 text-left">
                     <h2 className="text-3xl md:text-5xl font-bold text-slate-900 dark:text-white tracking-tighter">
                         The Featured Collection
                     </h2>

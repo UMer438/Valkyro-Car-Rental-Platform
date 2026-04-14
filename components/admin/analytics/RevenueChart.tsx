@@ -2,17 +2,12 @@
 
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
-const data = [
-    { name: "Mon", revenue: 45000 },
-    { name: "Tue", revenue: 52000 },
-    { name: "Wed", revenue: 38000 },
-    { name: "Thu", revenue: 65000 },
-    { name: "Fri", revenue: 48000 },
-    { name: "Sat", revenue: 72000 },
-    { name: "Sun", revenue: 55000 },
-]
+interface RevenueData {
+    name: string;
+    revenue: number;
+}
 
-export function RevenueChart() {
+export function RevenueChart({ data }: { data: RevenueData[] }) {
     return (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 text-slate-900">
             <div className="mb-4">

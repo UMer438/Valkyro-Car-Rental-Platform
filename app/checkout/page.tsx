@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { CheckoutClientWrap } from "@/components/checkout/CheckoutClientWrap";
-import { Car } from "@/types/car";
+import type { Car } from "@/types/car";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";

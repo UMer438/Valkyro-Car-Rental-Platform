@@ -37,8 +37,6 @@ export const RentalModal = ({ car, isOpen, onClose }: RentalModalProps) => {
     if (!car) return null;
 
     const handleProceed = () => {
-        console.log("Proceed clicked", { startDate, endDate, location, dropoffLocation });
-
         const start = new Date(startDate);
         const end = new Date(endDate);
         const today = new Date();
@@ -60,7 +58,6 @@ export const RentalModal = ({ car, isOpen, onClose }: RentalModalProps) => {
         }
 
         setIsLoading(true);
-        console.log("Proceeding with params...");
 
         const params = new URLSearchParams({
             carId: car.id,

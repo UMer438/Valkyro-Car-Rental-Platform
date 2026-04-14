@@ -7,190 +7,274 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { MessageCircle, X, Send, Loader2, Bot } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { createTicket, getOpenTicket, handOffToHuman } from '@/actions/support';
+import { createTicket, sendUserMessage, getUserChatHistory, getUnreadMessageCount, markMessagesAsRead } from '@/actions/support';
 import { toast } from 'sonner';
 
-type Message = {
+interface Message {
     id: string;
     role: 'user' | 'assistant' | 'system' | 'admin';
     content: string;
-};
+    createdAt: Date;
+    ticketId: string; // Added to track partitions
+}
 
 export default function ChatWidget() {
     const [isOpen, setIsOpen] = useState(false);
-    const [ticketId, setTicketId] = useState<string | null>(null);
-    const [isWaitingForHuman, setIsWaitingForHuman] = useState(false);
     const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
+    const [ticketId, setTicketId] = useState<string | null>(null);
+    const [ticketStatus, setTicketStatus] = useState<string>('OPEN');
+    const [isWaitingForHuman, setIsWaitingForHuman] = useState(false);
+    const [unreadCount, setUnreadCount] = useState(0);
+
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const shouldPollRef = useRef(true);
+    const messagesRef = useRef<Message[]>([]);
+    const isLoadingRef = useRef(false);
+
+    useEffect(() => {
+        messagesRef.current = messages;
+    }, [messages]);
+
+    useEffect(() => {
+        isLoadingRef.current = isLoading;
+    }, [isLoading]);
+
+    const syncFromServer = async () => {
+        const ticketsRaw = (await getUserChatHistory()) as unknown;
+        if (!Array.isArray(ticketsRaw) || ticketsRaw.length === 0) return;
+
+        const flatMessages: Message[] = [];
+        for (const ticketRaw of ticketsRaw) {
+            if (!ticketRaw || typeof ticketRaw !== 'object') continue;
+            const ticket = ticketRaw as Record<string, unknown>;
+            const tId = typeof ticket.id === 'string' ? ticket.id : null;
+            if (!tId) continue;
+
+            const ticketMessagesRaw = Array.isArray(ticket.messages) ? ticket.messages : [];
+            for (const messageRaw of ticketMessagesRaw) {
+                if (!messageRaw || typeof messageRaw !== 'object') continue;
+                const message = messageRaw as Record<string, unknown>;
+                const messageId = typeof message.id === 'string' ? message.id : `msg-${tId}-${Date.now()}`;
+                const sender = typeof message.sender === 'string' ? message.sender : 'USER';
+
+                let role: Message['role'] = 'user';
+                if (sender === 'AI') role = 'assistant';
+                else if (sender === 'ADMIN') role = 'admin';
+                else if (sender === 'SYSTEM') role = 'system';
+
+                const content = typeof message.content === 'string' ? message.content : '';
+                const createdAtRaw = message.createdAt;
+                const createdAt = createdAtRaw instanceof Date
+                    ? createdAtRaw
+                    : (typeof createdAtRaw === 'string' || typeof createdAtRaw === 'number')
+                        ? new Date(createdAtRaw)
+                        : new Date();
+
+                flatMessages.push({
+                    id: messageId,
+                    role,
+                    content,
+                    createdAt,
+                    ticketId: tId
+                });
+            }
+        }
+
+        // Active ticket = last ticket with a string id
+        for (let i = ticketsRaw.length - 1; i >= 0; i--) {
+            const ticketRaw = ticketsRaw[i];
+            if (!ticketRaw || typeof ticketRaw !== 'object') continue;
+            const ticket = ticketRaw as Record<string, unknown>;
+            if (typeof ticket.id !== 'string') continue;
+            setTicketId(ticket.id);
+            const status = typeof ticket.status === 'string' ? ticket.status : 'OPEN';
+            setTicketStatus(status);
+            setIsWaitingForHuman(status === 'WAITING_FOR_HUMAN');
+            break;
+        }
+
+        setMessages(flatMessages);
+    };
 
     // Initial load & Polling
     useEffect(() => {
         if (!isOpen) return;
 
-
-
         const fetchMessages = async () => {
-            if (!shouldPollRef.current) return;
+            if (document.hidden) return;
+            if (!shouldPollRef.current || isLoadingRef.current) return;
             try {
-                const ticket = await getOpenTicket();
-                if (ticket) {
-                    setTicketId(ticket.id);
-                    // Safe type mapping
-                    const formattedMessages: Message[] = ticket.messages.map((m) => ({
-                        id: m.id,
-                        role: m.sender === 'USER' ? 'user' : m.sender === 'ADMIN' ? 'admin' : m.sender === 'AI' ? 'assistant' : 'system',
-                        content: m.content
-                    }));
+                const ticketsRaw = (await getUserChatHistory()) as unknown;
+                if (Array.isArray(ticketsRaw) && ticketsRaw.length > 0) {
 
-                    setMessages(prev => {
-                        // "Smart" Merge Strategy:
-                        // 1. We trust the DB as the single source of truth for confirmed messages.
-                        // 2. We trust `formattedMessages` order (chronological).
-                        // 3. BUT, we might have a local "optimistic" message (temp ID) or a streaming message that isn't in DB yet.
+                    // Flatten messages
+                    const flatMessages: Message[] = [];
+                    for (const ticketRaw of ticketsRaw) {
+                        if (!ticketRaw || typeof ticketRaw !== 'object') continue;
+                        const ticket = ticketRaw as Record<string, unknown>;
+                        const tId = typeof ticket.id === 'string' ? ticket.id : null;
+                        if (!tId) continue;
 
-                        // If we are currently loading/generating, we might skip the update to avoid overwriting the stream,
-                        // but `shouldPollRef` logic handles that mostly.
+                        const ticketMessagesRaw = Array.isArray(ticket.messages) ? ticket.messages : [];
+                        for (const messageRaw of ticketMessagesRaw) {
+                            if (!messageRaw || typeof messageRaw !== 'object') continue;
+                            const message = messageRaw as Record<string, unknown>;
+                            const messageId = typeof message.id === 'string' ? message.id : `msg-${tId}-${Date.now()}`;
+                            const sender = typeof message.sender === 'string' ? message.sender : 'USER';
 
-                        // Basic check: If DB has MORE messages, or the SAME count but different content/IDs, update.
-                        // If DB has FEWER messages (because local has temp ones), we should be careful.
+                            let role: Message['role'] = 'user';
+                            if (sender === 'AI') role = 'assistant';
+                            else if (sender === 'ADMIN') role = 'admin';
+                            else if (sender === 'SYSTEM') role = 'system';
 
-                        // Simpler approach: 
-                        // Just use DB messages. 
-                        // The `shouldPollRef` is set to false during interaction, so we won't overwrite the stream.
-                        // When stream finishes, we re-enable polling. By then, DB *should* have the messages.
+                            const content = typeof message.content === 'string' ? message.content : '';
+                            const createdAtRaw = message.createdAt;
+                            const createdAt = createdAtRaw instanceof Date
+                                ? createdAtRaw
+                                : (typeof createdAtRaw === 'string' || typeof createdAtRaw === 'number')
+                                    ? new Date(createdAtRaw)
+                                    : new Date();
 
-                        // Optimization: compare lengths and last ID
-                        const lastDbMsg = formattedMessages[formattedMessages.length - 1];
-                        const lastLocalMsg = prev[prev.length - 1];
-
-                        // If completely identical, do nothing
-                        if (formattedMessages.length === prev.length && lastDbMsg?.id === lastLocalMsg?.id) {
-                            return prev;
+                            flatMessages.push({
+                                id: messageId,
+                                role,
+                                content,
+                                createdAt,
+                                ticketId: tId
+                            });
                         }
+                    }
 
-                        return formattedMessages;
-                    });
+                    // Set active ticket state based on LAST ticket
+                    for (let i = ticketsRaw.length - 1; i >= 0; i--) {
+                        const ticketRaw = ticketsRaw[i];
+                        if (!ticketRaw || typeof ticketRaw !== 'object') continue;
+                        const ticket = ticketRaw as Record<string, unknown>;
+                        if (typeof ticket.id !== 'string') continue;
+                        setTicketId(ticket.id);
+                        const status = typeof ticket.status === 'string' ? ticket.status : 'OPEN';
+                        setTicketStatus(status);
+                        setIsWaitingForHuman(status === 'WAITING_FOR_HUMAN');
+                        if (isOpen) {
+                            await markMessagesAsRead(ticket.id);
+                        }
+                        break;
+                    }
 
-                    if (ticket.status === 'WAITING_FOR_HUMAN') {
-                        setIsWaitingForHuman(true);
-                    } else {
-                        setIsWaitingForHuman(false);
+                    // Strict Update Check
+                    const prevMessages = messagesRef.current;
+                    if (flatMessages.length !== prevMessages.length || flatMessages[flatMessages.length - 1]?.id !== prevMessages[prevMessages.length - 1]?.id) {
+                        setMessages(flatMessages);
                     }
                 }
+
+                // Fetch unread count for badge
+                const count = await getUnreadMessageCount();
+                setUnreadCount(count);
+
             } catch (error) {
                 console.error("Polling error", error);
             }
         };
 
-        // Fetch immediately
-        if (!isLoading) fetchMessages();
-
-        // Then poll every 3 seconds
-        const intervalId = setInterval(() => {
-            if (!isLoading) fetchMessages();
-        }, 3000);
-
+        fetchMessages();
+        const intervalId = setInterval(fetchMessages, 10000);
         return () => clearInterval(intervalId);
-    }, [isOpen, isLoading]);
+    }, [isOpen]);
 
     // Auto-scroll
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages, isLoading]);
 
-    const handleSubmit = async (e: React.FormEvent) => {
+    const onSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+
         if (!input.trim() || isLoading) return;
 
-        const userMsgContent = input.trim();
-        setInput(''); // Clear input
-        shouldPollRef.current = false; // Stop polling while we interact
-
-        // 1. Optimistic User Message
-        const tempUserMsg: Message = { id: Date.now().toString(), role: 'user', content: userMsgContent };
-        setMessages(prev => [...prev, tempUserMsg]);
+        const currentInput = input;
+        setInput('');
         setIsLoading(true);
+        shouldPollRef.current = false; // Pause polling
 
         try {
-            // 2. Create Ticket if needed
+            // 1. Ensure Ticket Exists OR Create New if last one is closed
             let currentTicketId = ticketId;
-            if (!currentTicketId) {
-                const ticket = await createTicket(userMsgContent).catch(() => null);
-                if (!ticket) {
-                    throw new Error("Failed to create ticket");
-                }
-                setTicketId(ticket.id);
+
+            // If current ticket is RESOLVED/CLOSED, create new one
+            if (!currentTicketId || ticketStatus === 'RESOLVED' || ticketStatus === 'CLOSED') {
+                const ticket = await createTicket();
                 currentTicketId = ticket.id;
-            } else if (isWaitingForHuman) {
-                // Even if waiting for human, we save the message to DB via action
-                await createTicket(userMsgContent);
-                setIsLoading(false);
-                return; // Don't call AI
-            }
+                setTicketId(ticket.id);
+                setTicketStatus('OPEN'); // Reset status logic locally
 
-            // 3. Call AI API (Manual Fetch)
-            const response = await fetch('/api/chat', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    messages: [...messages, tempUserMsg], // Send history + new msg
-                    ticketId: currentTicketId
-                })
-            });
-
-            if (!response.ok) {
-                if (response.status === 500) {
-                    setIsWaitingForHuman(true);
-                    toast.error('Connection issue. Switched to human support.');
-                }
-                throw new Error("API Error");
-            }
-
-            // 4. Handle Streaming Response
-            const reader = response.body?.getReader();
-            if (!reader) throw new Error("No reader");
-
-            const decoder = new TextDecoder();
-            let aiContent = '';
-            // Temporary AI message to stream into
-            const aiMsgId = (Date.now() + 1).toString();
-
-            setMessages(prev => [...prev, { id: aiMsgId, role: 'assistant', content: '' }]);
-
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                const chunk = decoder.decode(value);
-                // Simple stream parsing (the AI SDK returns raw text stream usually or Protocol format)
-                // If it's the raw stream from `streamText(...).toDataStreamResponse()`, it might be in chunks.
-                // We'll just append raw text for now. NOTE: standard streamText returns parts. 
-                // Let's assume text for now. If it prints JSON, we'll fix it.
-                // Actually, `toDataStreamResponse` returns a protocol.
-                // If we want raw text, we should use standard response in `route.ts`. 
-                // `result.toTextStreamResponse()` is easier for manual fetch.
-                // I will try to parse it blindly first.
-                aiContent += chunk;
-
-                setMessages(prev => prev.map(m =>
-                    m.id === aiMsgId ? { ...m, content: aiContent } : m
-                ));
-            }
-
-        } catch (error) {
-            console.error("Chat Error", error);
-            toast.error("Failed to send message. Connecting to human...");
-            if (ticketId) {
-                handOffToHuman(ticketId).then(() => setIsWaitingForHuman(true));
+                // Optimistic: Append to full list
+                setMessages(prev => [...prev, {
+                    id: 'temp-' + Date.now(),
+                    role: 'user',
+                    content: currentInput,
+                    createdAt: new Date(),
+                    ticketId: ticket.id
+                }]);
             } else {
-                // If no ticketId, we can't hand off, just show error
-                setIsWaitingForHuman(true); // Assume human handoff is the next step
+                setMessages(prev => [...prev, {
+                    id: 'temp-' + Date.now(),
+                    role: 'user',
+                    content: currentInput,
+                    createdAt: new Date(),
+                    ticketId: currentTicketId!
+                }]);
             }
+
+            // CHECK: If Waiting for Human, DO NOT call AI
+            if (isWaitingForHuman || ticketStatus === 'WAITING_FOR_HUMAN') {
+                await sendUserMessage(currentTicketId, currentInput);
+                // No AI response expected
+            } else {
+                // 2. Call AI API (Blocking)
+                const currentTicketMessages = messagesRef.current.filter(m => m.ticketId === currentTicketId);
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        ticketId: currentTicketId,
+                        messages: currentTicketMessages.concat([{
+                            id: 'current',
+                            role: 'user',
+                            content: currentInput,
+                            createdAt: new Date(),
+                            ticketId: currentTicketId!
+                        }])
+                    })
+                });
+
+                if (!response.ok) throw new Error('Failed to send');
+
+                // 3. Handle JSON Response
+                const data = await response.json();
+
+                // Add AI response to local state
+                setMessages(prev => [...prev, {
+                    id: 'ai-' + Date.now(),
+                    role: 'assistant',
+                    content: data.content,
+                    createdAt: new Date(),
+                    ticketId: currentTicketId!
+                }]);
+            }
+
+            // Replace temp optimistic messages with canonical DB messages
+            await syncFromServer();
+
+        } catch (err) {
+            console.error(err);
+            toast.error("Failed to send message.");
         } finally {
             setIsLoading(false);
-            setTimeout(() => { shouldPollRef.current = true; }, 5000);
+            // Resume polling
+            setTimeout(() => { shouldPollRef.current = true; }, 1000);
         }
     };
 
@@ -204,6 +288,11 @@ export default function ChatWidget() {
                 )}
             >
                 <MessageCircle className="h-6 w-6" />
+                {unreadCount > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[10px] font-bold text-white shadow-sm ring-2 ring-white transition-opacity">
+                        {unreadCount}
+                    </span>
+                )}
             </Button>
 
             {isOpen && (
@@ -228,19 +317,46 @@ export default function ChatWidget() {
                             )}
 
                             <div className="flex flex-col gap-4 min-h-[50px]">
-                                {messages.map((m) => (
-                                    <div
-                                        key={m.id}
-                                        className={cn(
-                                            "flex w-fit max-w-[80%] flex-col gap-2 rounded-lg px-3 py-2 text-sm shadow-sm break-words",
-                                            m.role === 'user' ? "ml-auto bg-blue-600 text-white" : "",
-                                            m.role === 'admin' ? "bg-zinc-900 text-white" : "",
-                                            m.role === 'assistant' ? "bg-gray-100 text-gray-900 border" : ""
-                                        )}
-                                    >
-                                        {m.content}
-                                    </div>
-                                ))}
+                                {messages.map((m, index) => {
+                                    const prev = messages[index - 1];
+                                    const isNewTicket = prev && prev.ticketId !== m.ticketId;
+                                    const isNewDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
+
+                                    return (
+                                        <div key={m.id} className="flex flex-col gap-2">
+                                            {isNewDay && (
+                                                <div className="flex justify-center my-4">
+                                                    <span className="text-[10px] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-500 px-2 py-1 rounded-full uppercase tracking-wider">
+                                                        {new Date(m.createdAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+                                                    </span>
+                                                </div>
+                                            )}
+
+                                            {isNewTicket && (
+                                                <div className="flex items-center gap-4 my-4 opacity-50">
+                                                    <div className="h-[1px] bg-zinc-300 flex-1" />
+                                                    <span className="text-xs text-zinc-400 font-mono">NEW TICKET</span>
+                                                    <div className="h-[1px] bg-zinc-300 flex-1" />
+                                                </div>
+                                            )}
+
+                                            <div
+                                                className={cn(
+                                                    "flex w-fit max-w-[80%] flex-col gap-2 rounded-lg px-3 py-2 text-sm shadow-sm break-words",
+                                                    m.role === 'user' ? "ml-auto bg-blue-600 text-white" : "",
+                                                    m.role === 'admin' ? "bg-zinc-900 text-white" : "",
+                                                    m.role === 'assistant' ? "bg-gray-100 text-gray-900 border" : "",
+                                                    m.content.startsWith('🚫') ? "opacity-50 italic cursor-not-allowed" : ""
+                                                )}
+                                            >
+                                                {m.content}
+                                                <span className={cn("text-[9px] mt-1 block text-right", m.role === 'user' || m.role === 'admin' ? "text-white/70" : "text-zinc-400")}>
+                                                    {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
                                 {isLoading && (
                                     <div className="flex w-max max-w-[80%] flex-col gap-2 rounded-lg px-3 py-2 text-sm bg-gray-100 text-gray-900 rounded-bl-none">
                                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -251,18 +367,24 @@ export default function ChatWidget() {
                                         Waiting for human agent...
                                     </div>
                                 )}
+                                {(ticketStatus === 'RESOLVED' || ticketStatus === 'CLOSED') && (
+                                    <div className="w-full text-center text-xs text-muted-foreground bg-green-500/10 p-2 rounded border border-green-500/20 my-2">
+                                        This conversation is marked as resolved. Typing a new message will start a new ticket.
+                                    </div>
+                                )}
                             </div>
                             <div ref={messagesEndRef} />
                         </ScrollArea>
                     </CardContent>
 
                     <CardFooter className="p-3 bg-gray-50 dark:bg-zinc-900 border-t">
-                        <form onSubmit={handleSubmit} className="flex w-full items-center space-x-2">
+                        <form onSubmit={onSubmit} className="flex w-full items-center space-x-2">
                             <Input
                                 value={input}
                                 onChange={(e) => setInput(e.target.value)}
-                                placeholder={isWaitingForHuman ? "Type a message to agent..." : "Type your message..."}
+                                placeholder={isWaitingForHuman ? "Type a message for the agent..." : "Type your message..."}
                                 className="flex-1 bg-zinc-100 !text-zinc-900 border-zinc-200 focus-visible:ring-accent placeholder:text-zinc-500"
+                            // disabled={isWaitingForHuman} <-- Removed disabled prop to allow retry
                             />
                             <Button type="submit" size="icon" disabled={isLoading}>
                                 <Send className="h-4 w-4" />

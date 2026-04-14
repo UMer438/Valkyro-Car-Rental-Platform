@@ -1,45 +1,81 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { getLatestBookingUpdates } from "@/actions/customer";
+import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { CheckCircle2, XCircle } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
-// Better Sound URL (Short Notification Tone)
 const SOUND_URL = "https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3";
+
+type BookingUpdate = {
+    id: string;
+    status: string;
+    bookingNumber: number | null;
+    car: {
+        make: string;
+        model: string;
+    };
+};
+
+function isBookingUpdate(value: unknown): value is BookingUpdate {
+    if (!value || typeof value !== "object") return false;
+    const v = value as Record<string, unknown>;
+    if (typeof v.id !== "string") return false;
+    if (typeof v.status !== "string") return false;
+
+    const car = v.car;
+    if (!car || typeof car !== "object") return false;
+    const c = car as Record<string, unknown>;
+    if (typeof c.make !== "string") return false;
+    if (typeof c.model !== "string") return false;
+
+    return true;
+}
 
 export function BookingNotificationListener() {
     const router = useRouter();
-    // Start checking from "now" to avoid re-notifying old stuff on page load
-    // Use effect to set initial time to avoid hydration mismatch
-    const [lastChecked, setLastChecked] = useState(0);
+    const pathname = usePathname();
+    const lastCheckedRef = useRef<number>(Date.now());
+    const inFlightRef = useRef(false);
 
     useEffect(() => {
-        // Delay to avoid synchronous state update warning during hydration
-        const timer = setTimeout(() => setLastChecked(Date.now()), 0);
-        return () => clearTimeout(timer);
+        lastCheckedRef.current = Date.now();
     }, []);
 
     useEffect(() => {
-        // Poll every 5 seconds
+        if (pathname.startsWith("/admin")) return;
+
         const interval = setInterval(async () => {
+            if (document.hidden) return;
+            if (inFlightRef.current) return;
+            inFlightRef.current = true;
+
             const now = Date.now();
             try {
-                const { updates } = await getLatestBookingUpdates(lastChecked);
+                const res = await fetch(
+                    `/api/bookings/updates?since=${encodeURIComponent(lastCheckedRef.current)}`,
+                    { cache: "no-store" }
+                );
+                if (!res.ok) return;
+                const json: unknown = await res.json();
+                const updatesRaw =
+                    json && typeof json === "object"
+                        ? (json as Record<string, unknown>).updates
+                        : undefined;
+                const updates = Array.isArray(updatesRaw)
+                    ? updatesRaw.filter(isBookingUpdate)
+                    : [];
 
                 if (updates && updates.length > 0) {
                     updates.forEach(booking => {
-                        // Play sound
                         try {
                             const audio = new Audio(SOUND_URL);
                             audio.volume = 0.5;
-                            audio.play().catch(e => console.log("Audio play failed (interaction required first):", e));
+                            audio.play().catch(() => {});
                         } catch (e) {
                             console.error("Audio error", e);
                         }
 
-                        // Show Toast
                         const CarName = `${booking.car.make} ${booking.car.model}`;
 
                         if (booking.status === "CONFIRMED") {
@@ -64,22 +100,18 @@ export function BookingNotificationListener() {
                             });
                         }
                     });
-
-                    // Update checkpoint only if we successfully processed
-                    setLastChecked(now);
-                } else {
-                    // Update checkpoint even if empty, to ensure we don't look too far back next time
-                    // Actually, safest to keep moving the window forward
-                    setLastChecked(now);
                 }
 
+                lastCheckedRef.current = now;
             } catch (error) {
                 console.error("Notification Polling Error", error);
+            } finally {
+                inFlightRef.current = false;
             }
-        }, 15000);
+        }, 30000);
 
         return () => clearInterval(interval);
-    }, [lastChecked, router]);
+    }, [pathname, router]);
 
     return null; // Headless component
 }

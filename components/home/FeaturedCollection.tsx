@@ -1,16 +1,22 @@
 import { prisma } from "@/lib/prisma";
 import { FeaturedCollectionClient } from "./FeaturedCollectionClient";
 import { Car } from "@prisma/client";
-import { auth } from "@/auth";
+import { unstable_cache } from "next/cache";
 
-export async function FeaturedCollection() {
-    const session = await auth();
+const getFeaturedCars = unstable_cache(
+    async () =>
+        prisma.car.findMany({
+            orderBy: { createdAt: "desc" },
+            take: 12, // Enough to populate tabs
+        }),
+    ["featured-collection-cars"],
+    { revalidate: 30, tags: ["cars"] }
+);
+
+export async function FeaturedCollection({ isLoggedIn }: { isLoggedIn: boolean }) {
     let cars: Car[] = [];
     try {
-        cars = await prisma.car.findMany({
-            orderBy: { createdAt: 'desc' },
-            take: 12 // Fetch enough to populate tabs
-        });
+        cars = await getFeaturedCars();
     } catch (error) {
         console.error("Failed to fetch featured collection:", error);
     }
@@ -18,7 +24,7 @@ export async function FeaturedCollection() {
     return (
         <section className="py-24 bg-slate-950">
             <div className="container px-4 mx-auto">
-                <FeaturedCollectionClient cars={cars} isLoggedIn={!!session} />
+                <FeaturedCollectionClient cars={cars} isLoggedIn={isLoggedIn} />
             </div>
         </section>
     );

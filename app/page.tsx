@@ -21,7 +21,7 @@ export default async function Home() {
       <Hero isLoggedIn={!!session} />
 
       <Suspense fallback={<FeaturedCollectionSkeleton />}>
-        <FeaturedCollection />
+        <FeaturedCollection isLoggedIn={!!session} />
       </Suspense>
 
       <ProcessAndValues />

@@ -13,7 +13,6 @@ import { toast } from "sonner";
 export default function VerificationPage() {
     const router = useRouter();
     const searchParams = useSearchParams();
-    // const carId = searchParams.get("carId");
 
     const [urls, setUrls] = useState<{
         cnicFront: string;
@@ -101,9 +100,8 @@ export default function VerificationPage() {
                                         <UploadButton
                                             endpoint="imageUploader"
                                             onClientUploadComplete={(res) => {
-                                                console.log("Upload Response:", res);
                                                 if (res?.[0]) {
-                                                    const url = res[0].url || res[0].ufsUrl;
+                                                    const url = res[0].ufsUrl || res[0].url;
                                                     setUrls(prev => ({ ...prev, cnicFront: url }));
                                                 }
                                                 toast.success("Uploaded!");
@@ -125,9 +123,8 @@ export default function VerificationPage() {
                                         <UploadButton
                                             endpoint="imageUploader"
                                             onClientUploadComplete={(res) => {
-                                                console.log("Upload Response:", res);
                                                 if (res?.[0]) {
-                                                    const url = res[0].url || res[0].ufsUrl;
+                                                    const url = res[0].ufsUrl || res[0].url;
                                                     setUrls(prev => ({ ...prev, cnicBack: url }));
                                                 }
                                                 toast.success("Uploaded!");
@@ -151,9 +148,8 @@ export default function VerificationPage() {
                                         <UploadButton
                                             endpoint="imageUploader"
                                             onClientUploadComplete={(res) => {
-                                                console.log("Upload Response:", res);
                                                 if (res?.[0]) {
-                                                    const url = res[0].url || res[0].ufsUrl;
+                                                    const url = res[0].ufsUrl || res[0].url;
                                                     setUrls(prev => ({ ...prev, license: url }));
                                                 }
                                                 toast.success("Uploaded!");

@@ -1,22 +1,21 @@
 "use client"
 
 import { BookingDetailDialog } from "@/components/admin/bookings/BookingDetailDialog"
-import { BookingStats } from "@/components/admin/bookings/BookingStats"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Booking } from "@/types/booking"
+import type { Booking } from "@/types/booking"
 import { Search, RefreshCw } from "lucide-react"
-import { useState, useEffect } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
+import { format } from "date-fns"
 
 const StatusBadge = ({ status }: { status: string }) => {
     const colorClass = {
         PENDING: "bg-yellow-100 text-yellow-800",
-        CONFIRMED: "bg-blue-100 text-blue-800", // Mapped from DB ENUM
-        ACTIVE: "bg-green-100 text-green-800",
+        CONFIRMED: "bg-green-100 text-green-800",
         COMPLETED: "bg-slate-100 text-slate-800",
         CANCELLED: "bg-red-100 text-red-800",
         REJECTED: "bg-red-100 text-red-800",
@@ -39,13 +38,39 @@ export function BookingListClient({ bookings }: BookingListClientProps) {
     const [searchQuery, setSearchQuery] = useState("")
     const router = useRouter()
 
-    // Auto-refresh every 10 seconds (polling)
+    const lastCheckedRef = useRef<number>(Date.now())
+    const inFlightRef = useRef(false)
+
     useEffect(() => {
-        const interval = setInterval(() => {
-            router.refresh();
-        }, 10000);
-        return () => clearInterval(interval);
-    }, [router]);
+        lastCheckedRef.current = Date.now()
+
+        const interval = setInterval(async () => {
+            if (document.hidden) return
+            if (dialogOpen) return
+            if (inFlightRef.current) return
+
+            const now = Date.now()
+            inFlightRef.current = true
+            try {
+                const res = await fetch(
+                    `/api/admin/booking-update-count?since=${encodeURIComponent(lastCheckedRef.current)}`,
+                    { cache: "no-store" }
+                )
+                if (res.ok) {
+                    const data = (await res.json()) as { count?: unknown }
+                    const count = Number(data.count) || 0
+                    if (count > 0) router.refresh()
+                }
+                lastCheckedRef.current = now
+            } catch {
+                // Ignore transient polling errors.
+            } finally {
+                inFlightRef.current = false
+            }
+        }, 20000)
+
+        return () => clearInterval(interval)
+    }, [dialogOpen, router])
 
     // Manual Refresh
     const handleRefresh = () => {
@@ -64,6 +89,11 @@ export function BookingListClient({ bookings }: BookingListClientProps) {
         setDialogOpen(true)
     }
 
+    const formatTripDate = (value: string) => {
+        const d = new Date(value)
+        return Number.isNaN(d.getTime()) ? "—" : format(d, "yyyy-MM-dd")
+    }
+
     return (
         <div className="space-y-6">
             <div>
@@ -73,8 +103,6 @@ export function BookingListClient({ bookings }: BookingListClientProps) {
                 </div>
                 <p className="text-slate-500">Manage and verify booking requests.</p>
             </div>
-
-            <BookingStats />
 
             <div className="flex items-center justify-between gap-4">
                 <div className="relative flex-1 max-w-sm">
@@ -141,7 +169,7 @@ export function BookingListClient({ bookings }: BookingListClientProps) {
                                                     <div className="text-xs text-slate-500">{booking.car.plateNumber}</div>
                                                 </TableCell>
                                                 <TableCell className="text-xs">
-                                                    {new Date(booking.startDate).toISOString().split('T')[0]} - {new Date(booking.endDate).toISOString().split('T')[0]}
+                                                    {formatTripDate(booking.startDate)} - {formatTripDate(booking.endDate)}
                                                 </TableCell>
                                                 <TableCell className="font-medium">PKR {booking.totalAmount.toLocaleString()}</TableCell>
                                                 <TableCell>
@@ -159,7 +187,16 @@ export function BookingListClient({ bookings }: BookingListClientProps) {
                                                 </TableCell>
                                                 <TableCell><StatusBadge status={booking.status} /></TableCell>
                                                 <TableCell className="text-right">
-                                                    <Button size="sm" variant="ghost">View</Button>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation()
+                                                            handleRowClick(booking)
+                                                        }}
+                                                    >
+                                                        View
+                                                    </Button>
                                                 </TableCell>
                                             </TableRow>
                                         ))}

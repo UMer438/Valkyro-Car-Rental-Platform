@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { cn } from "@/lib/utils";
+import { useEffect, useRef, useState } from "react";
 import {
     LayoutDashboard,
     Car,
@@ -19,14 +20,39 @@ const navItems = [
     { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
     { label: "Fleet", href: "/admin/fleet", icon: Car },
     { label: "Bookings", href: "/admin/bookings", icon: Calendar },
-    { name: "Customers", href: "/admin/customers", icon: Users },
-    { name: "Support", href: "/admin/support", icon: MessageSquare },
-    { name: "Analytics", href: "/admin/analytics", icon: BarChart3 },
+    { label: "Customers", href: "/admin/customers", icon: Users },
+    { label: "Support", href: "/admin/support", icon: MessageSquare },
+    { label: "Analytics", href: "/admin/analytics", icon: BarChart3 },
     { label: "Settings", href: "/admin/settings", icon: Settings },
 ];
 
 export function AdminSidebar() {
     const pathname = usePathname();
+    const [unresolvedCount, setUnresolvedCount] = useState(0);
+    const inFlightRef = useRef(false);
+
+    useEffect(() => {
+        const fetchCount = async () => {
+            if (document.hidden) return;
+            if (inFlightRef.current) return;
+            inFlightRef.current = true;
+            try {
+                const res = await fetch("/api/admin/unresolved-ticket-count", {
+                    cache: "no-store",
+                });
+                if (!res.ok) return;
+                const data = (await res.json()) as { count?: unknown };
+                setUnresolvedCount(Number(data.count) || 0);
+            } catch (error) {
+                console.error("Sidebar poll error", error);
+            } finally {
+                inFlightRef.current = false;
+            }
+        };
+        fetchCount();
+        const interval = setInterval(fetchCount, 30000);
+        return () => clearInterval(interval);
+    }, []);
 
     return (
         <aside className="w-64 bg-slate-900 border-r border-slate-800 text-slate-300 flex flex-col h-screen sticky top-0">
@@ -49,7 +75,12 @@ export function AdminSidebar() {
                             )}
                         >
                             <item.icon className={cn("w-5 h-5", isActive ? "text-emerald-500" : "text-slate-500 group-hover:text-emerald-500/80")} />
-                            {item.label}
+                            <span className="flex-1">{item.label}</span>
+                            {item.label === "Support" && unresolvedCount > 0 && (
+                                <span className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">
+                                    {unresolvedCount}
+                                </span>
+                            )}
                         </Link>
                     );
                 })}

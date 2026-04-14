@@ -12,13 +12,14 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Booking } from "@/types/booking"
+import type { Booking } from "@/types/booking"
 import { BadgeCheck, Ban, CheckCircle2, User, Eye, X } from "lucide-react"
 import Image from "next/image"
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
-import { approveBooking } from "@/actions/admin"
+import { approveBooking, updateBookingPayment } from "@/actions/admin"
 import { useRouter } from "next/navigation"
+import { format } from "date-fns"
 
 interface BookingDetailDialogProps {
     booking: Booking
@@ -34,9 +35,13 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
     const [previewImage, setPreviewImage] = useState<string | null>(null)
 
     // Payment States - Initialized with default or current values if they existed
-    const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD" | "JAZZCASH" | "EASYPAISA">("CASH")
-    const [paymentStatus, setPaymentStatus] = useState<"PAID" | "UNPAID" | "PARTIAL">("UNPAID")
-    const [amountPaid, setAmountPaid] = useState<string>("0")
+    const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD" | "JAZZCASH" | "EASYPAISA">(
+        booking.paymentMethod ?? "CASH"
+    )
+    const [paymentStatus, setPaymentStatus] = useState<"PAID" | "UNPAID" | "PARTIAL">(
+        booking.paymentStatus ?? "UNPAID"
+    )
+    const [amountPaid, setAmountPaid] = useState<string>(String(booking.amountPaid ?? 0))
 
     // Logic: Can only approve if Docs are verified OR if it's "With Driver" (assuming less strict requirement, but let's enforce for all new users)
     // Or maybe "With Driver" doesn't need license, just CNIC. For simplicity, we enforce Check for Self-Drive.
@@ -55,6 +60,57 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
 
     const router = useRouter()
     const [isLoading, setIsLoading] = useState(false) // Renamed from isProcessing
+    const [isSavingPayment, setIsSavingPayment] = useState(false)
+
+    useEffect(() => {
+        setDocsVerified(booking.customer.verificationStatus === "VERIFIED")
+        setAssignedDriverId(booking.driverId)
+        setDiscount(0)
+        setPaymentMethod(booking.paymentMethod ?? "CASH")
+        setPaymentStatus(booking.paymentStatus ?? "UNPAID")
+        setAmountPaid(String(booking.amountPaid ?? 0))
+        setPreviewImage(null)
+    }, [
+        booking.amountPaid,
+        booking.customer.verificationStatus,
+        booking.driverId,
+        booking.id,
+        booking.paymentMethod,
+        booking.paymentStatus,
+    ])
+
+    const tripDatesLabel = useMemo(() => {
+        const start = new Date(booking.startDate)
+        const end = new Date(booking.endDate)
+        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return "—"
+        return `${format(start, "MMM d, yyyy")} - ${format(end, "MMM d, yyyy")} (${booking.totalDays} Days)`
+    }, [booking.endDate, booking.startDate, booking.totalDays])
+
+    const effectiveTotal = useMemo(() => {
+        return Math.max(0, booking.totalAmount - (discount || 0))
+    }, [booking.totalAmount, discount])
+
+    const handleSavePayment = async () => {
+        setIsSavingPayment(true)
+        try {
+            const result = await updateBookingPayment(booking.id, {
+                paymentStatus,
+                paymentMethod,
+                amountPaid: parseInt(amountPaid) || 0,
+            })
+            if (result && "error" in result) {
+                toast.error(result.error)
+            } else {
+                toast.success("Payment updated")
+                router.refresh()
+            }
+        } catch (e) {
+            const message = e instanceof Error ? e.message : "Failed to update payment"
+            toast.error(message)
+        } finally {
+            setIsSavingPayment(false)
+        }
+    }
 
     const handleApprove = async () => {
         setIsLoading(true);
@@ -134,7 +190,7 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
                                 <div className="space-y-2 text-sm">
                                     <div className="flex justify-between">
                                         <span className="text-slate-500">Dates</span>
-                                        <span className="font-medium">Dec 10 - Dec 15 (5 Days)</span>
+                                        <span className="font-medium">{tripDatesLabel}</span>
                                     </div>
                                     <div className="flex justify-between">
                                         <span className="text-slate-500">Type</span>
@@ -148,7 +204,7 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
                                             </div>
                                             {discount > 0 && (
                                                 <div className="text-emerald-600 font-bold text-lg">
-                                                    PKR {(booking.totalAmount - discount).toLocaleString()}
+                                                    PKR {effectiveTotal.toLocaleString()}
                                                 </div>
                                             )}
                                         </div>
@@ -222,10 +278,22 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
                                                     className="bg-white text-slate-900 border-slate-200"
                                                 />
                                                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                                                    Remaining: <span className="font-medium text-red-500">{(booking.totalAmount - discount - (parseInt(amountPaid) || 0)).toLocaleString()}</span>
+                                                    Remaining: <span className="font-medium text-red-500">{Math.max(0, effectiveTotal - (parseInt(amountPaid) || 0)).toLocaleString()}</span>
                                                 </p>
                                             </div>
                                         )}
+
+                                        <div className="flex justify-end">
+                                            <Button
+                                                type="button"
+                                                variant="secondary"
+                                                className="bg-slate-900 text-white hover:bg-slate-800"
+                                                onClick={handleSavePayment}
+                                                disabled={isSavingPayment}
+                                            >
+                                                {isSavingPayment ? "Saving..." : "Save Payment"}
+                                            </Button>
+                                        </div>
                                     </div>
                                 </div>
                             </div>

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { BookingSummary } from "@/components/checkout/BookingSummary";
 import { PaymentSelector, PaymentMethod } from "@/components/checkout/PaymentSelector";
 import { Button } from "@/components/ui/button";
-import { Car } from "@/types/car";
+import type { Car } from "@/types/car";
 import { MotionWrapper } from "@/components/ui/MotionWrapper";
 import { ArrowRight, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";

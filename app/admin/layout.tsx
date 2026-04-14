@@ -3,9 +3,6 @@ import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { checkAdminAccess } from "@/lib/admin-auth";
 import { redirect } from "next/navigation";
 import { Toaster } from "sonner";
-import { Inter } from "next/font/google";
-
-const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
     title: "Valkyro Admin",
@@ -24,7 +21,7 @@ export default async function AdminLayout({
     }
 
     return (
-        <div className={`flex min-h-screen bg-slate-50 ${inter.className}`}>
+        <div className="flex min-h-screen bg-slate-50">
             <AdminSidebar />
             <main className="flex-1 p-8 overflow-y-auto max-h-screen">
                 {children}

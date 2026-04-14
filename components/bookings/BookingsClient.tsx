@@ -6,8 +6,42 @@ import Image from "next/image";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ReceiptModal } from "@/components/bookings/ReceiptModal";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText } from "lucide-react";
+import { useRouter } from "next/navigation";
+
+type DateLike = string | number | Date;
+
+type CustomerBooking = {
+    id: string;
+    bookingNumber?: number | null;
+    status: string;
+    paymentStatus?: string | null;
+    paymentMethod?: string | null;
+    amountPaid?: number | null;
+    discount: number;
+    driverFee: number;
+    securityDeposit: number;
+    startDate: DateLike;
+    endDate: DateLike;
+    totalDays: number;
+    totalAmount: number;
+    type: string;
+    baseRate: number;
+    updatedAt: DateLike;
+    car: {
+        make: string;
+        model: string;
+        year: number;
+        plateNumber: string;
+        imageUrl: string;
+    };
+    user: {
+        name: string | null;
+        email: string | null;
+        phone: string | null;
+    };
+};
 
 function StatusBadge({ status }: { status: string }) {
     const styles = {
@@ -25,25 +59,51 @@ function StatusBadge({ status }: { status: string }) {
     );
 }
 
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function BookingsClient({ bookings }: { bookings: any[] }) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const [selectedBooking, setSelectedBooking] = useState<any>(null);
+export function BookingsClient({ bookings }: { bookings: CustomerBooking[] }) {
+    const [selectedBooking, setSelectedBooking] = useState<CustomerBooking | null>(null);
     const [isReceiptOpen, setIsReceiptOpen] = useState(false);
     const router = useRouter();
 
-    useEffect(() => {
-        const interval = setInterval(() => {
-            router.refresh();
-        }, 5000); // Check for status updates every 5 seconds
-        return () => clearInterval(interval);
-    }, [router]);
+    const shouldPoll = useMemo(() => {
+        const terminalStatuses = new Set(["COMPLETED", "CANCELLED", "REJECTED"]);
+        return bookings.some((b) => !terminalStatuses.has(String(b?.status ?? "").toUpperCase()));
+    }, [bookings]);
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const handleViewReceipt = (booking: any) => {
+    const lastCheckedRef = useRef<number>(Date.now());
+    const inFlightRef = useRef(false);
+
+    useEffect(() => {
+        if (!shouldPoll) return;
+
+        lastCheckedRef.current = Date.now();
+
+        const interval = setInterval(async () => {
+            if (document.hidden) return;
+            if (inFlightRef.current) return;
+
+            const now = Date.now();
+            inFlightRef.current = true;
+            try {
+                const res = await fetch(
+                    `/api/bookings/updates?since=${encodeURIComponent(lastCheckedRef.current)}`,
+                    { cache: "no-store" }
+                );
+                if (res.ok) {
+                    const data = (await res.json()) as { updates?: unknown[] };
+                    if (data.updates?.length) router.refresh();
+                }
+                lastCheckedRef.current = now;
+            } catch {
+                // Ignore transient polling errors.
+            } finally {
+                inFlightRef.current = false;
+            }
+        }, 15000);
+
+        return () => clearInterval(interval);
+    }, [router, shouldPoll]);
+
+    const handleViewReceipt = (booking: CustomerBooking) => {
         setSelectedBooking(booking);
         setIsReceiptOpen(true);
     };
@@ -67,12 +127,19 @@ export function BookingsClient({ bookings }: { bookings: any[] }) {
                     <Card key={booking.id} className="overflow-hidden">
                         <div className="flex flex-col md:flex-row">
                             <div className="relative w-full md:w-48 h-32 md:h-auto">
-                                <Image
-                                    src={booking.car.imageUrl}
-                                    alt={booking.car.model}
-                                    fill
-                                    className="object-cover"
-                                />
+                                {typeof booking.car?.imageUrl === "string" && booking.car.imageUrl.trim() ? (
+                                    <Image
+                                        src={booking.car.imageUrl.trim()}
+                                        alt={booking.car.model}
+                                        fill
+                                        unoptimized
+                                        className="object-cover"
+                                    />
+                                ) : (
+                                    <div className="flex h-full w-full items-center justify-center bg-slate-100 text-xs text-slate-500">
+                                        No image
+                                    </div>
+                                )}
                             </div>
                             <div className="flex-1 p-6">
                                 <div className="flex justify-between items-start mb-2">

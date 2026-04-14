@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Car } from "@/types/car"
+import type { Car } from "@/types/car"
 import {
     Dialog,
     DialogContent,
@@ -34,6 +34,18 @@ export function CarDetailDialog({ car, open, onOpenChange }: CarDetailDialogProp
     const [isUpdating, setIsUpdating] = useState(false)
 
     if (!car) return null
+
+    const filterUnsupportedImages = (files: File[]) => {
+        const supported = files.filter((file) => {
+            const t = String(file.type || "").toLowerCase();
+            const n = String(file.name || "").toLowerCase();
+            return !(t.includes("heic") || t.includes("heif") || n.endsWith(".heic") || n.endsWith(".heif") || n.endsWith(".heics") || n.endsWith(".heifs"));
+        });
+        if (supported.length !== files.length) {
+            toast.error("HEIC/HEIF images aren’t supported. Please upload JPG/PNG/WebP.");
+        }
+        return supported;
+    };
 
     const handleSave = async () => {
         setIsUpdating(true)
@@ -87,22 +99,34 @@ export function CarDetailDialog({ car, open, onOpenChange }: CarDetailDialogProp
                     {/* Left Column: Image & Basic Info */}
                     <div className="space-y-6">
                         <div className="relative aspect-video w-full rounded-xl overflow-hidden border border-slate-700 shadow-sm group">
-                            <Image
-                                src={imageUrl}
-                                alt={car.model}
-                                fill
-                                className="object-cover"
-                            />
+                            {imageUrl ? (
+                                <Image
+                                    src={imageUrl}
+                                    alt={car.model}
+                                    fill
+                                    unoptimized
+                                    className="object-cover"
+                                />
+                            ) : (
+                                <div className="flex h-full w-full items-center justify-center bg-slate-950 text-sm text-slate-400">
+                                    No image uploaded
+                                </div>
+                            )}
                             {/* Hover Overlay for Upload */}
                             <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center p-4">
                                 <p className="text-white font-medium mb-2">Change Image</p>
                                 <div className="bg-slate-800 p-2 rounded-lg">
                                     <UploadButton
                                         endpoint="imageUploader"
+                                        onBeforeUploadBegin={filterUnsupportedImages}
                                         onClientUploadComplete={(res) => {
-                                            if (res && res[0]) {
-                                                setImageUrl(res[0].url)
-                                                toast.success("Image Updated. Click 'Save Changes' to persist.")
+                                            const file = res?.[0]
+                                            const url = file?.ufsUrl ?? file?.url
+                                            if (url) {
+                                                setImageUrl(url)
+                                                toast.success("Image updated. Click 'Save Changes' to persist.")
+                                            } else {
+                                                toast.error("Upload succeeded but no image URL was returned")
                                             }
                                         }}
                                         onUploadError={(error: Error) => {

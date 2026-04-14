@@ -27,6 +27,14 @@ const articles = [
     {
         title: "Payment Methods",
         content: "We accept all major credit cards (Visa, Mastercard, Amex), JazzCash, and EasyPaisa. Cash payments are accepted for the security deposit only at the counter."
+    },
+    {
+        title: "About Valkyro",
+        content: "Valkyro is a premier luxury car rental service based in Lahore, Pakistan. We offer a fleet of high-end vehicles including SUVs, sedans, and sports cars. Our mission is to provide an exceptional driving experience with premium customer service, flexible booking options, and well-maintained vehicles for self-drive or chauffeur-driven needs."
+    },
+    {
+        title: "How to Rent a Car",
+        content: "Renting a car with Valkyro is simple: 1. Browse our fleet on the 'Cars' page. 2. Select your desired vehicle and click 'Book Now'. 3. Choose your dates and booking type (Self-Drive or With Driver). 4. Complete the checkout process. 5. If it's your first time, you will need to upload your verification documents (CNIC/License) in your profile. Once verified and paid, your booking is confirmed!"
     }
 ]
 

@@ -2,18 +2,39 @@ import { auth } from "@/auth";
 import { CustomerTable } from "@/components/admin/customers/CustomerTable";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
+import { unstable_cache } from "next/cache";
+import type { CustomerRow } from "@/types/customer";
 
 export const dynamic = "force-dynamic";
 
+const getCustomers = unstable_cache(
+    async () =>
+        prisma.user.findMany({
+            where: { role: "CUSTOMER" },
+            select: {
+                id: true,
+                serialNumber: true,
+                name: true,
+                email: true,
+                image: true,
+                phone: true,
+                username: true,
+                verificationStatus: true,
+                isBlocked: true,
+                createdAt: true,
+                updatedAt: true,
+            },
+            orderBy: { createdAt: "desc" },
+        }),
+    ["admin-customers"],
+    { revalidate: 30, tags: ["customers"] }
+);
+
 export default async function AdminCustomersPage() {
     const session = await auth();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if ((session?.user as any)?.role !== "ADMIN") return redirect("/");
+    if (session?.user?.role !== "ADMIN") return redirect("/");
 
-    const customers = await prisma.user.findMany({
-        where: { role: "CUSTOMER" },
-        orderBy: { createdAt: "desc" },
-    });
+    const customers = (await getCustomers()) as CustomerRow[];
 
 
     return (
